@@ -146,6 +146,41 @@ class SkipMatcherTest {
     }
 
     @Test
+    fun rewardGuardDoesNotClickRewardFlowInFanqie() {
+        val guarded = SkipMatcher(rewardGuard = { true })
+        val decision = guarded.decide(
+            "com.dragon.read",
+            listOf(
+                node(text = "看视频得金币"),
+                node(text = "跳过广告")
+            )
+        )
+        assertNull(decision)
+    }
+
+    @Test
+    fun rewardGuardDoesNotAffectOtherPackages() {
+        val guarded = SkipMatcher(rewardGuard = { true })
+        val decision = guarded.decide(
+            "com.other.app",
+            listOf(
+                node(text = "看视频得金币"),
+                node(text = "跳过广告")
+            )
+        )
+        assertNotNull(decision)
+        assertEquals("跳过广告", decision!!.nodeText)
+    }
+
+    @Test
+    fun rewardGuardStillAllowsNormalSkipWithoutRewardCopy() {
+        val guarded = SkipMatcher(rewardGuard = { true })
+        val decision = guarded.decide("com.dragon.read", listOf(node(text = "跳过广告")))
+        assertNotNull(decision)
+        assertEquals("跳过广告", decision!!.nodeText)
+    }
+
+    @Test
     fun scansAllNodesUntilMatch() {
         val nodes = listOf(
             node(text = "正文内容"),

@@ -1,6 +1,7 @@
 package com.jingping.adshield.data
 
 import android.content.Context
+import com.jingping.adshield.core.ListeningRewardGuard
 import com.jingping.adshield.core.PatternKind
 import com.jingping.adshield.core.RuleAction
 import com.jingping.adshield.core.RuleEngine
@@ -69,6 +70,9 @@ class RuleRepository(
         _builtinGroups.value.forEach { group ->
             val enabled = settings.groupEnabled(group.id, group.defaultEnabled)
             if (enabled) list.add(group)
+        }
+        if (settings.listenRewardGuard.value) {
+            list.add(ListeningRewardGuard.protectionGroup())
         }
         val custom = settings.customRules.value
         if (custom.isNotBlank()) {

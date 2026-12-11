@@ -16,7 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class SkipAccessibilityService : AccessibilityService() {
 
-    private val matcher = SkipMatcher()
+    private val matcher = SkipMatcher(
+        rewardGuard = { AppGraph.settings.listenRewardGuard.value }
+    )
     private val throttle = ClickThrottle()
     private val handler = Handler(Looper.getMainLooper())
     private val pending = AtomicBoolean(false)

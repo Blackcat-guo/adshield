@@ -111,7 +111,7 @@ fun SettingsScreen(
         item {
             LargeTitle(
                 title = "设置",
-                subtitle = "净屏 AdShield 1.4.0",
+                subtitle = "净屏 AdShield 1.5.0",
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
         }
@@ -163,6 +163,39 @@ fun SettingsScreen(
                         )
                     }
                 )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            IosCard(title = "番茄听书收益") {
+                IosRow(
+                    title = "听书收益保护",
+                    subtitle = "放行番茄业务与阅读接口，奖励界面不自动跳过，避免时长和金币上报被误拦",
+                    icon = IosIconType.BOOK,
+                    iconTint = colors.success,
+                    trailing = {
+                        IosToggle(
+                            checked = state.listenRewardGuard,
+                            onCheckedChange = { viewModel.setListenRewardGuard(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "保护自检",
+                    subtitle = "检查关键业务域是否被误拦、奖励流程是否会被自动关闭",
+                    icon = IosIconType.CHECK,
+                    iconTint = colors.primary,
+                    showChevron = true,
+                    onClick = { onShowMessage(viewModel.checkListenRewardGuard()) }
+                )
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                    CaptionText(
+                        text = "开启后，fanqienovel.com、fqnovel.com 与 novel.snssdk.com 始终放行；" +
+                            "「看视频得金币 / 解锁听书时长」等奖励界面不会被无障碍自动点击。"
+                    )
+                }
             }
         }
 
@@ -461,7 +494,7 @@ fun SettingsScreen(
             IosCard(title = "关于") {
                 IosRow(
                     title = "净屏 AdShield",
-                    subtitle = "版本 1.4.0 · 本地优先的广告拦截工具",
+                    subtitle = "版本 1.5.0 · 本地优先的广告拦截工具",
                     icon = IosIconType.SHIELD_CHECK,
                     iconTint = colors.success
                 )
@@ -493,7 +526,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(20.dp))
             CaptionText(
-                text = "净屏 AdShield · 1.4.0",
+                text = "净屏 AdShield · 1.5.0",
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))

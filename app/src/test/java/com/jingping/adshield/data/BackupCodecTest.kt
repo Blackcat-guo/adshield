@@ -21,6 +21,7 @@ class BackupCodecTest {
         upstreamHost = "10.0.2.2",
         upstreamPort = 7890,
         skipEnabled = false,
+        listenRewardGuard = false,
         autoUpdate = true,
         strongMode = true,
         compatMode = false,
@@ -51,6 +52,13 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode(text)
         assertNotNull(decoded)
         assertEquals(listOf("a"), decoded!!.selectedPackages)
+    }
+
+    @Test
+    fun oldBackupWithoutListenGuardDefaultsToTrue() {
+        val decoded = BackupCodec.decode("{\"schema\":1,\"selected_packages\":[\"a\"]}")
+        assertNotNull(decoded)
+        assertTrue(decoded!!.listenRewardGuard)
     }
 
     @Test

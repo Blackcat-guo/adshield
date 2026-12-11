@@ -74,6 +74,14 @@ Android 同一时刻只允许一个 VpnService 生效，因此本应用提供“
 - 优先用 android.settings.ACCESSIBILITY_DETAILS_SETTINGS 与组件名 extra 直达本服务的授权页；厂商 ROM 不识别时回退到 ACTION_ACCESSIBILITY_SETTINGS，并带 fragment args 尽量高亮目标服务。
 - 失败时 Toast 提示手动路径，不静默失败。
 
+### 2.7 听书收益保护（1.5）
+
+- 背景：番茄的「听书时长」与金币任务由自有业务接口上报；广告域与业务域同属字节域名家族，若订阅规则过宽，可能把听书计时、播放进度或奖励回调一起拦掉。
+- 规则层：开启后向 RuleEngine 注入一个 ALLOW 组，放行 `fanqienovel.com`、`fqnovel.com`（后缀）与 `novel.snssdk.com`（精确）。ALLOW 优先于所有 BLOCK，因此用户自定义/订阅规则无法误伤这些业务域；精确放行 `novel.snssdk.com` 不会顺带放行 `pangolin.snssdk.com` 等广告子域。
+- 无障碍层：`SkipMatcher` 接收 `rewardGuard` 回调。开启保护且当前包为 `com.dragon.read` 时，如果界面出现「看视频得金币」「观看完整视频解锁听书时长」「金币已到账」等主动激励文案，则本次不自动点击，避免把用户正在走的奖励流程关掉。被动开屏/插屏广告仍按原规则跳过。
+- UI：设置页「番茄听书收益」卡片提供开关与「保护自检」；自检会验证关键域是否被拦截、奖励界面是否会被误点。
+- 边界：不修改番茄客户端，不伪造请求，也不绕过广告；只保证不误伤业务链路。关闭保护或使用其他 VPN 导出规则时，需要自行保留这些白名单。
+
 ## 3. 功能清单
 
 - 首页：防护开关、今日/累计拦截、跳过计数、体检、暂停 10 分钟、番茄小说入口、最近拦截。

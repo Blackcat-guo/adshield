@@ -5,7 +5,10 @@ package com.jingping.adshield.core
  * 广告跳过规则匹配器（纯函数，便于单测）。
  * 只匹配明确的「跳过/关闭广告」按钮，避免误点正文里的「跳过」二字。
  */
-class SkipMatcher(rules: List<UiSkipRule> = defaultRules()) {
+class SkipMatcher(
+    rules: List<UiSkipRule> = defaultRules(),
+    private val rewardGuard: () -> Boolean = { false }
+) {
 
     private class Compiled(val rule: UiSkipRule, val regexes: List<Regex>)
 
@@ -15,6 +18,14 @@ class SkipMatcher(rules: List<UiSkipRule> = defaultRules()) {
 
     fun decide(packageName: String, nodes: List<UiNodeSnapshot>): SkipDecision? {
         if (nodes.isEmpty()) return null
+        // 收益保护开启时，番茄的「看视频得金币 / 解锁听书时长」页面不自动点，
+        // 避免把用户主动触发的激励流程关掉，导致奖励或时长不到账。
+        if (rewardGuard() &&
+            packageName == ListeningRewardGuard.TARGET_PACKAGE &&
+            ListeningRewardGuard.isRewardFlow(nodes)
+        ) {
+            return null
+        }
         for (entry in compiled) {
             val rule = entry.rule
             if (rule.packages.isNotEmpty() && packageName !in rule.packages) continue

@@ -14,7 +14,10 @@ import androidx.lifecycle.viewModelScope
 import com.jingping.adshield.AppGraph
 import com.jingping.adshield.core.AdAppClassifier
 import com.jingping.adshield.core.AppSignal
+import com.jingping.adshield.core.ListeningRewardGuard
 import com.jingping.adshield.core.RuleGroup
+import com.jingping.adshield.core.SkipMatcher
+import com.jingping.adshield.core.UiNodeSnapshot
 import com.jingping.adshield.data.BackupCodec
 import com.jingping.adshield.data.BackupPayload
 import com.jingping.adshield.data.BlockLog
@@ -76,6 +79,7 @@ data class AppUiState(
     val vpnRunning: Boolean = false,
     val pausedUntil: Long = 0L,
     val skipEnabled: Boolean = true,
+    val listenRewardGuard: Boolean = true,
     val filterMode: FilterMode = FilterMode.SELECTED,
     val selectedPackages: Set<String> = setOf("com.dragon.read"),
     val groups: List<RuleGroupUi> = emptyList(),
@@ -128,6 +132,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun collectSettings() {
         viewModelScope.launch { settings.skipEnabled.collect { v -> _state.update { it.copy(skipEnabled = v) } } }
+        viewModelScope.launch { settings.listenRewardGuard.collect { v -> _state.update { it.copy(listenRewardGuard = v) } } }
         viewModelScope.launch { settings.filterMode.collect { v -> _state.update { it.copy(filterMode = v) } } }
         viewModelScope.launch { settings.selectedPackages.collect { v -> _state.update { it.copy(selectedPackages = v) } } }
         viewModelScope.launch { settings.customRules.collect { v -> _state.update { it.copy(customRules = v) } } }
@@ -178,7 +183,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(groups = groups, ruleTotal = total) }
     }
 
-    fun setSkipEnabled(value: Boolean) = settings.setSkipEnabled(value)
+    fun setSkipEnabled(value: Boolean) {
+        settings.setSkipEnabled(value)
+    }
+
+    fun setListenRewardGuard(value: Boolean) {
+        settings.setListenRewardGuard(value)
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    /** 设置页“保护自检”：关键域是否被误拦、奖励界面是否会被自动点掉。 */
+    fun checkListenRewardGuard(): String {
+        if (!settings.listenRewardGuard.value) return "未开启听书收益保护"
+        val engine = repository.engine.value
+        val blocked = ListeningRewardGuard.criticalHosts.filter { engine.match(it).blocked }
+        if (blocked.isNotEmpty()) {
+            return "保护未生效：" + blocked.joinToString("、") + " 仍被拦截"
+        }
+        val matcher = SkipMatcher(rewardGuard = { true })
+        val sample = listOf(
+            UiNodeSnapshot(text = "看视频得金币"),
+            UiNodeSnapshot(text = "跳过广告", clickable = true)
+        )
+        if (matcher.decide(ListeningRewardGuard.TARGET_PACKAGE, sample) != null) {
+            return "奖励流程避让未生效：请反馈此问题"
+        }
+        return "保护已生效：番茄业务域已放行，奖励界面不会被自动跳过"
+    }
 
     fun setFilterMode(mode: FilterMode) = settings.setFilterMode(mode)
 
@@ -497,6 +529,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         items.add(HealthItem("强力模式（HTTP/HTTPS）", strong, if (strong) "本机代理已随防护启动" else "仅 DNS 拦截，可在设置中开启"))
         val fanqie = isPackageInstalled(context, "com.dragon.read")
         items.add(HealthItem("番茄小说已安装", fanqie, if (fanqie) "com.dragon.read" else "未检测到番茄小说"))
+        val guard = settings.listenRewardGuard.value
+        items.add(
+            HealthItem(
+                "听书收益保护",
+                guard && fanqie,
+                when {
+                    !fanqie -> "未检测到番茄小说"
+                    !guard -> "已关闭：看广告解锁听书时长/金币可能受影响"
+                    else -> "业务域已放行，奖励界面不会自动跳过"
+                }
+            )
+        )
         val ruleTotal = repository.engine.value.ruleCount
         items.add(HealthItem("规则已加载", ruleTotal > 0, "共 $ruleTotal 条生效域名规则"))
 
