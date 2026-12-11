@@ -25,6 +25,7 @@ data class BackupPayload(
     @SerialName("upstream_port") val upstreamPort: Int = 7890,
     @SerialName("skip_enabled") val skipEnabled: Boolean = true,
     @SerialName("listen_reward_guard") val listenRewardGuard: Boolean = true,
+    @SerialName("long_press_identify") val longPressIdentify: Boolean = true,
     @SerialName("auto_update") val autoUpdate: Boolean = false,
     @SerialName("strong_mode") val strongMode: Boolean = false,
     @SerialName("compat_mode") val compatMode: Boolean = false,

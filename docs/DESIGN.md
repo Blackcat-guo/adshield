@@ -12,15 +12,18 @@
        RuleEngine（后缀/精确/通配 + ALLOW 优先 + 分组开关）
             │
             ├── VpnService（仅 DNS 隧道）── DnsProxy ── 命中→NXDOMAIN/0.0.0.0
-            │                                    └─ 未命中→上游 DNS（保护 socket）
+            │                                    ├─ 未命中→上游 DNS（保护 socket）
+            │                                    └─ TrafficStore（实时域名/IP，内存环形缓冲）
             └── AccessibilityService ── SkipMatcher ── 命中→点击「跳过/关闭广告」
+                                      └─ 长按 ── AdDomainOverlay（最近域名 → 写规则）
 
 ### 2.1 DNS 层
 
 - VpnService 只接管 DNS：addAddress(10.111.222.1/32)、addDnsServer(10.111.222.2)、addRoute(10.111.222.2/32)，IPv6 同理。
 - 非 DNS 流量不进入隧道，功耗低、对网速无影响。
 - DnsProxy 读取 TUN 中的 IPv4/IPv6 UDP 53 报文，解析问题域名；命中规则时本地构造响应。
-- 未命中时通过 protect(socket) 的 UDP socket 转发到上游，带 30 秒缓存。
+- 未命中时通过 protect(socket) 的 UDP socket 转发到上游，带 30 秒缓存；缓存按域名+类型索引、上限 2048 条，规则代际变化时立即清空。
+- DNS 转发按线程复用已 protect 的 DatagramSocket，按 DNS id 丢弃迟到响应，避免每次查询新建 socket。
 - 分应用：仅选中模式使用 addAllowedApplication，全局模式 addDisallowedApplication(self) 防回环。
 
 ### 2.1.1 上游代理（共用其他 VPN）
@@ -82,6 +85,21 @@ Android 同一时刻只允许一个 VpnService 生效，因此本应用提供“
 - UI：设置页「番茄听书收益」卡片提供开关与「保护自检」；自检会验证关键域是否被拦截、奖励界面是否会被误点。
 - 边界：不修改番茄客户端，不伪造请求，也不绕过广告；只保证不误伤业务链路。关闭保护或使用其他 VPN 导出规则时，需要自行保留这些白名单。
 
+### 2.8 实时流量与实时拦截（1.6）
+
+- DnsProxy 与 AdProxy 通过 TrafficSink 上报每次请求：host、DNS 应答 IP、端口、通道（DNS/HTTP/HTTPS）、动作（放行/拦截/缓存/错误）、命中规则、耗时。
+- TrafficStore 是纯内存环形缓冲（默认 400 条），250ms 批量发布一次 StateFlow，避免每个 DNS 查询都触发 Compose 重组；支持暂停、清空与按时间窗口取最近候选。
+- RuleRuntime 使用 AtomicLong 代际：任何规则重建都会让 DnsProxy 清空 DNS 缓存，设置页的拦截/放行立即生效，不再等待 30 秒 TTL。
+- 实时页提供速率/采样/拦截计数、搜索、动作筛选、暂停刷新、清空，以及每行「拦截 / 放行」直接调用 DomainRule 写入并重建引擎。
+- 统计与日志改为内存先更新、1.2 秒防抖批量落盘；清空日志会取消待写回调并删除文件。
+
+### 2.9 长按识别广告域名（1.6）
+
+- 无障碍配置新增 typeViewLongClicked；开启「长按识别广告域名」时，长按事件不参与自动点击节流，只读取事件源文本与 TrafficStore 最近 8 秒的请求。
+- AdDomainHeuristics 只用于浮层排序与「疑似广告」标记：穿山甲/广点通/Google Ads 等强特征加权，ad/ads 段与 advert/track 等弱特征次之，不参与实际拦截判断。
+- 浮层使用 TYPE_ACCESSIBILITY_OVERLAY（无需悬浮窗权限），按域名去重、按分数与时间排序，最多 7 条；点「拦截 / 放行」写入对应名单并重建规则引擎，Toast 提示结果，15 秒无操作自动关闭。
+- 边界：屏幕元素与域名无法保证一一对应，浮层只是把最近经过 VPN 的候选域名交给用户判断；不会自动拦截长按元素，也不会结束当前页面。
+
 ## 3. 功能清单
 
 - 首页：防护开关、今日/累计拦截、跳过计数、体检、暂停 10 分钟、番茄小说入口、最近拦截。
@@ -90,7 +108,8 @@ Android 同一时刻只允许一个 VpnService 生效，因此本应用提供“
 - 兼容其他 VPN：开启后不启动本机 VPN，只保留无障碍跳过；规则可导出为域名列表 / Clash YAML 给其他 VPN。
 - 规则：内置分组开关、自定义规则、白名单、URL 订阅导入、规则自检。
 - 应用：全局/仅选中、搜索、逐应用勾选；一键选择推荐应用；无障碍未开启时的直达授权入口。
-- 日志：拦截/跳过筛选、Top 域名、清空。
+- 实时：实时域名/IP、速率/采样/拦截计数、搜索、动作筛选、暂停、清空、就地拦截/放行；切到「拦截记录」查看历史日志、Top 域名与统计。
+- 长按识别：应用页面长按列出最近 8 秒域名，按广告特征排序，一键拦截/放行并立即生效。
 - 设置：主题（跟随系统/浅/深）、上游 DNS、拦截响应、自动更新开关、系统设置入口、备份/恢复、导出诊断、清空统计、免责声明、版本与隐私说明。
 - 通知栏常驻状态 + 暂停/停止快捷操作；快捷设置磁贴。
 - 诊断导出到 下载/DSH-Go/adshield/adshield-diag-*.txt（MediaStore，无需存储权限）。
@@ -101,11 +120,14 @@ Android 同一时刻只允许一个 VpnService 生效，因此本应用提供“
 - core/RuleMatcher.kt / RuleParser.kt / RuleEngine.kt：匹配与解析
 - core/SkipMatcher.kt：跳过按钮匹配
 - core/AdAppClassifier.kt：应用分类与推荐
+- data/TrafficStore.kt：实时流量环形缓冲与批量发布
+- core/AdDomainHeuristics.kt：长按浮层的广告域名启发式
 - data/BackupCodec.kt：设置备份编解码
 - util/AccessibilityLauncher.kt：无障碍授权页直达
 - vpn/AdProxy.kt：强力模式本地 HTTP/HTTPS 代理与请求解析
 - vpn/DnsCodec.kt / DnsProxy.kt / AdShieldVpnService.kt：DNS 隧道与模式装配
-- skip/SkipAccessibilityService.kt：无障碍点击
+- skip/SkipAccessibilityService.kt：无障碍点击与长按事件
+- skip/AdDomainOverlay.kt：长按识别浮层（TYPE_ACCESSIBILITY_OVERLAY）
 - data/SettingsStore.kt / StatsStore.kt / RuleRepository.kt：设置、统计、规则
 - ui/AppViewModel.kt + ui/：状态与界面
 
@@ -114,3 +136,5 @@ Android 同一时刻只允许一个 VpnService 生效，因此本应用提供“
 - Private DNS/HTTPDNS 可绕过 DNS 拦截；后续可增加 SNI/IP 黑洞增强模式（需要完整 TUN + 用户态 TCP，成本高）。
 - 无障碍点击受厂商 ROM 限制；需在系统设置手动开启。
 - 订阅解析在主线程外执行，超大列表（>4MB）截断。
+- 实时列表只保留内存中的最近 400 条，进程被回收后清空；历史日志仍由 StatsStore 持久化。
+- 长按识别依赖无障碍事件；部分 ROM 或自绘页面可能收不到 TYPE_VIEW_LONG_CLICKED，此时可改用规则页手动添加域名。

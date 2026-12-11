@@ -22,6 +22,7 @@ class BackupCodecTest {
         upstreamPort = 7890,
         skipEnabled = false,
         listenRewardGuard = false,
+        longPressIdentify = false,
         autoUpdate = true,
         strongMode = true,
         compatMode = false,
@@ -59,6 +60,7 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode("{\"schema\":1,\"selected_packages\":[\"a\"]}")
         assertNotNull(decoded)
         assertTrue(decoded!!.listenRewardGuard)
+        assertTrue(decoded.longPressIdentify)
     }
 
     @Test

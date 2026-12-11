@@ -26,6 +26,7 @@ import com.jingping.adshield.data.FilterMode
 import com.jingping.adshield.data.RuleRepository
 import com.jingping.adshield.data.StatsStore
 import com.jingping.adshield.data.ThemeMode
+import com.jingping.adshield.data.TrafficSnapshot
 import com.jingping.adshield.data.UpstreamType
 import com.jingping.adshield.util.DiagnosticsExporter
 import com.jingping.adshield.util.RuleExporter
@@ -80,6 +81,7 @@ data class AppUiState(
     val pausedUntil: Long = 0L,
     val skipEnabled: Boolean = true,
     val listenRewardGuard: Boolean = true,
+    val longPressIdentify: Boolean = true,
     val filterMode: FilterMode = FilterMode.SELECTED,
     val selectedPackages: Set<String> = setOf("com.dragon.read"),
     val groups: List<RuleGroupUi> = emptyList(),
@@ -100,6 +102,7 @@ data class AppUiState(
     val totalSkipped: Int = 0,
     val logs: List<BlockLog> = emptyList(),
     val topDomains: List<Pair<String, Int>> = emptyList(),
+    val traffic: TrafficSnapshot = TrafficSnapshot(),
     val accessibilityEnabled: Boolean = false,
     val installedApps: List<InstalledApp> = emptyList(),
     val lastRuleUpdate: Long = 0L,
@@ -133,6 +136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun collectSettings() {
         viewModelScope.launch { settings.skipEnabled.collect { v -> _state.update { it.copy(skipEnabled = v) } } }
         viewModelScope.launch { settings.listenRewardGuard.collect { v -> _state.update { it.copy(listenRewardGuard = v) } } }
+        viewModelScope.launch { settings.longPressIdentify.collect { v -> _state.update { it.copy(longPressIdentify = v) } } }
         viewModelScope.launch { settings.filterMode.collect { v -> _state.update { it.copy(filterMode = v) } } }
         viewModelScope.launch { settings.selectedPackages.collect { v -> _state.update { it.copy(selectedPackages = v) } } }
         viewModelScope.launch { settings.customRules.collect { v -> _state.update { it.copy(customRules = v) } } }
@@ -167,6 +171,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(logs = logs, topDomains = top) }
             }
         }
+        viewModelScope.launch {
+            AppGraph.traffic.snapshot.collect { snapshot ->
+                _state.update { it.copy(traffic = snapshot) }
+            }
+        }
     }
 
     private fun refreshGroups() {
@@ -191,6 +200,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings.setListenRewardGuard(value)
         repository.rebuild()
         refreshGroups()
+    }
+
+    fun setLongPressIdentify(value: Boolean) {
+        settings.setLongPressIdentify(value)
+    }
+
+    /** 暂停/恢复实时列表刷新；采集仍在后台继续，恢复后一次性补齐。 */
+    fun toggleTrafficPause() {
+        val store = AppGraph.traffic
+        store.setPaused(!store.snapshot.value.paused)
+    }
+
+    fun clearTraffic() {
+        AppGraph.traffic.clear()
     }
 
     /** 设置页“保护自检”：关键域是否被误拦、奖励界面是否会被自动点掉。 */

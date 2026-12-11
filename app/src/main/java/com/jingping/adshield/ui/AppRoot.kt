@@ -48,7 +48,7 @@ private val rootTabs = listOf(
     RootTab(label = "首页", icon = IosIconType.HOME),
     RootTab(label = "规则", icon = IosIconType.LIST),
     RootTab(label = "应用", icon = IosIconType.APPS),
-    RootTab(label = "日志", icon = IosIconType.LOGS),
+    RootTab(label = "实时", icon = IosIconType.SPEED),
     RootTab(label = "设置", icon = IosIconType.GEAR)
 )
 

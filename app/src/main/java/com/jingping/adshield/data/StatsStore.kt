@@ -1,6 +1,8 @@
 package com.jingping.adshield.data
 
 import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +36,14 @@ class StatsStore(context: Context) {
     private val _logs = MutableStateFlow<List<BlockLog>>(emptyList())
     val logs: StateFlow<List<BlockLog>> = _logs.asStateFlow()
 
+    private val logLock = Any()
+    private val workerThread = HandlerThread("adshield-stats").apply { start() }
+    private val worker = Handler(workerThread.looper)
+    private val persistRunnable = Runnable { persistNow() }
+
+    @Volatile
+    private var persistScheduled = false
+
     init {
         rollDayIfNeeded()
         _todayBlocked.value = prefs.getInt(todayKey(), 0)
@@ -41,32 +51,58 @@ class StatsStore(context: Context) {
     }
 
     fun recordBlocked(host: String, ruleId: String) {
-        rollDayIfNeeded()
-        val today = prefs.getInt(todayKey(), 0) + 1
-        val total = _totalBlocked.value + 1
-        prefs.edit().putInt(todayKey(), today).putInt(KEY_TOTAL_BLOCKED, total).apply()
-        _todayBlocked.value = today
-        _totalBlocked.value = total
-        appendLog(BlockLog(System.currentTimeMillis(), "BLOCK", host, ruleId))
+        synchronized(logLock) {
+            rollDayIfNeeded()
+            val today = _todayBlocked.value + 1
+            val total = _totalBlocked.value + 1
+            _todayBlocked.value = today
+            _totalBlocked.value = total
+            appendLog(BlockLog(System.currentTimeMillis(), "BLOCK", host, ruleId))
+        }
     }
 
     fun recordSkip(packageName: String, text: String) {
-        val total = _totalSkipped.value + 1
-        prefs.edit().putInt(KEY_TOTAL_SKIPPED, total).apply()
-        _totalSkipped.value = total
-        appendLog(BlockLog(System.currentTimeMillis(), "SKIP", packageName, text))
+        synchronized(logLock) {
+            val total = _totalSkipped.value + 1
+            _totalSkipped.value = total
+            appendLog(BlockLog(System.currentTimeMillis(), "SKIP", packageName, text))
+        }
+    }
+
+    fun recordInfo(title: String, detail: String = "") {
+        synchronized(logLock) {
+            appendLog(BlockLog(System.currentTimeMillis(), "INFO", title, detail))
+        }
     }
 
     fun clearLogs() {
-        logFile.delete()
-        _logs.value = emptyList()
+        synchronized(logLock) {
+            worker.removeCallbacks(persistRunnable)
+            persistScheduled = false
+            runCatching { logFile.delete() }
+            _logs.value = emptyList()
+        }
     }
 
     fun clearCounters() {
-        prefs.edit().putInt(todayKey(), 0).putInt(KEY_TOTAL_BLOCKED, 0).putInt(KEY_TOTAL_SKIPPED, 0).apply()
-        _todayBlocked.value = 0
-        _totalBlocked.value = 0
-        _totalSkipped.value = 0
+        synchronized(logLock) {
+            _todayBlocked.value = 0
+            _totalBlocked.value = 0
+            _totalSkipped.value = 0
+            runCatching {
+                prefs.edit()
+                    .putInt(todayKey(), 0)
+                    .putInt(KEY_TOTAL_BLOCKED, 0)
+                    .putInt(KEY_TOTAL_SKIPPED, 0)
+                    .apply()
+            }
+        }
+    }
+
+    /** 立即把内存计数与日志落盘，供退出或调试时调用。 */
+    fun flush() {
+        worker.removeCallbacks(persistRunnable)
+        persistNow()
     }
 
     private fun appendLog(log: BlockLog) {
@@ -74,13 +110,33 @@ class StatsStore(context: Context) {
         list.add(0, log)
         while (list.size > MAX_LOGS) list.removeAt(list.size - 1)
         _logs.value = list
-        runCatching { persistLogs(list) }
+        schedulePersist()
+    }
+
+    /** 流量高峰每秒可能有上百条日志，合并为 1.2 秒一次批量写盘。 */
+    private fun schedulePersist() {
+        if (persistScheduled) return
+        persistScheduled = true
+        worker.postDelayed(persistRunnable, PERSIST_DELAY_MS)
+    }
+
+    private fun persistNow() {
+        persistScheduled = false
+        runCatching {
+            prefs.edit()
+                .putInt(todayKey(), _todayBlocked.value)
+                .putInt(KEY_TOTAL_BLOCKED, _totalBlocked.value)
+                .putInt(KEY_TOTAL_SKIPPED, _totalSkipped.value)
+                .apply()
+            persistLogs(_logs.value)
+        }
     }
 
     private fun rollDayIfNeeded() {
         val last = prefs.getString(KEY_DAY, "") ?: ""
         if (last != dayKey()) {
             prefs.edit().putString(KEY_DAY, dayKey()).putInt(todayKey(), 0).apply()
+            _todayBlocked.value = 0
         }
     }
 
@@ -111,5 +167,6 @@ class StatsStore(context: Context) {
         private const val KEY_TOTAL_SKIPPED = "total_skipped"
         private const val KEY_DAY = "stat_day"
         private const val MAX_LOGS = 300
+        private const val PERSIST_DELAY_MS = 1200L
     }
 }

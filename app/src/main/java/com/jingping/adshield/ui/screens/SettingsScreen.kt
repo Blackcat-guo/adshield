@@ -111,7 +111,7 @@ fun SettingsScreen(
         item {
             LargeTitle(
                 title = "设置",
-                subtitle = "净屏 AdShield 1.5.0",
+                subtitle = "净屏 AdShield 1.6.0",
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
         }
@@ -196,6 +196,31 @@ fun SettingsScreen(
                             "「看视频得金币 / 解锁听书时长」等奖励界面不会被无障碍自动点击。"
                     )
                 }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            IosCard(title = "识别与实时") {
+                IosRow(
+                    title = "长按识别广告域名",
+                    subtitle = "在应用页面长按，列出最近 8 秒经过 VPN 的域名，一键拦截或放行",
+                    icon = IosIconType.SEARCH,
+                    iconTint = colors.primary,
+                    trailing = {
+                        IosToggle(
+                            checked = state.longPressIdentify,
+                            onCheckedChange = { viewModel.setLongPressIdentify(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "实时流量",
+                    subtitle = "实时页最多保留 400 条，只保存在内存，不写磁盘、不上传",
+                    icon = IosIconType.SPEED,
+                    iconTint = colors.success
+                )
             }
         }
 
@@ -494,7 +519,7 @@ fun SettingsScreen(
             IosCard(title = "关于") {
                 IosRow(
                     title = "净屏 AdShield",
-                    subtitle = "版本 1.5.0 · 本地优先的广告拦截工具",
+                    subtitle = "版本 1.6.0 · 本地优先的广告拦截工具",
                     icon = IosIconType.SHIELD_CHECK,
                     iconTint = colors.success
                 )
@@ -526,7 +551,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(20.dp))
             CaptionText(
-                text = "净屏 AdShield · 1.5.0",
+                text = "净屏 AdShield · 1.6.0",
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))

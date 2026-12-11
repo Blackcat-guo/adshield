@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
@@ -162,6 +163,54 @@ class DnsCodecTest {
         assertEquals(0xBE, patched[0].toInt() and 0xFF)
         assertEquals(0xEF, patched[1].toInt() and 0xFF)
         assertEquals(flagsBefore, DnsCodec.readU16(patched, 2))
+    }
+
+    @Test
+    fun parseAnswerAddressesReadsAAndAaaa() {
+        val query = buildQuery(0x2222, "example.com", 1)
+        val a = byteArrayOf(93, 184.toByte(), 216.toByte(), 34)
+        val aaaa = ByteArray(16).apply {
+            this[0] = 0x24
+            this[1] = 0x01
+            this[15] = 0x01
+        }
+        val response = buildResponse(query, listOf(1 to a, 28 to aaaa))
+
+        assertEquals(listOf("93.184.216.34", "2401::1"), DnsCodec.parseAnswerAddresses(response))
+    }
+
+    @Test
+    fun parseAnswerAddressesReturnsEmptyForNoAnswersOrTruncatedData() {
+        val query = buildQuery(0x3333, "example.com", 1)
+        assertTrue(DnsCodec.parseAnswerAddresses(query).isEmpty())
+
+        val full = buildResponse(query, listOf(1 to byteArrayOf(1, 2, 3, 4)))
+        val truncated = full.copyOf(full.size - 1)
+        assertTrue(DnsCodec.parseAnswerAddresses(truncated).isEmpty())
+    }
+
+    private fun buildResponse(
+        query: ByteArray,
+        answers: List<Pair<Int, ByteArray>>
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val header = query.copyOfRange(0, 12)
+        DnsCodec.writeU16(header, 2, 0x8180)
+        DnsCodec.writeU16(header, 6, answers.size)
+        out.write(header)
+        out.write(query.copyOfRange(12, query.size))
+        answers.forEach { (type, data) ->
+            out.write(0xC0)
+            out.write(0x0C)
+            val fixed = ByteArray(10)
+            DnsCodec.writeU16(fixed, 0, type)
+            DnsCodec.writeU16(fixed, 2, 1)
+            DnsCodec.writeU16(fixed, 4, 60)
+            DnsCodec.writeU16(fixed, 8, data.size)
+            out.write(fixed)
+            out.write(data)
+        }
+        return out.toByteArray()
     }
 
     @Test

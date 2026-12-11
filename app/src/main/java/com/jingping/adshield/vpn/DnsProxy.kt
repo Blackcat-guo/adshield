@@ -3,12 +3,17 @@ package com.jingping.adshield.vpn
 import android.os.ParcelFileDescriptor
 import com.jingping.adshield.core.DomainMatcher
 import com.jingping.adshield.data.BlockResponse
+import com.jingping.adshield.data.RuleRuntime
+import com.jingping.adshield.data.TrafficAction
+import com.jingping.adshield.data.TrafficChannel
+import com.jingping.adshield.data.TrafficSink
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -20,10 +25,15 @@ class DnsProxy(
     private val blockResponse: () -> BlockResponse,
     private val paused: () -> Boolean,
     private val protect: (DatagramSocket) -> Boolean,
-    private val onBlocked: (host: String, ruleId: String) -> Unit
+    private val onBlocked: (host: String, ruleId: String) -> Unit,
+    private val traffic: TrafficSink = TrafficSink.NONE
 ) {
     private val running = AtomicBoolean(false)
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val sockets = ConcurrentLinkedQueue<DatagramSocket>()
+    private val socketLocal = ThreadLocal<DatagramSocket?>()
+    @Volatile
+    private var lastGeneration = -1L
     private val executor: ExecutorService = Executors.newFixedThreadPool(4)
     private var reader: Thread? = null
     private val input by lazy { FileInputStream(tun.fileDescriptor) }
@@ -44,6 +54,9 @@ class DnsProxy(
         runCatching { output.close() }
         runCatching { tun.close() }
         executor.shutdownNow()
+        sockets.forEach { runCatching { it.close() } }
+        sockets.clear()
+        socketLocal.remove()
         reader?.interrupt()
     }
 
@@ -77,11 +90,28 @@ class DnsProxy(
             null
         } ?: return
 
+        val startedNs = System.nanoTime()
+        // 规则变更时清空 DNS 缓存，避免最长 30 秒的旧解析结果。
+        val generation = RuleRuntime.generation
+        if (generation != lastGeneration) {
+            lastGeneration = generation
+            cache.clear()
+        }
+
         val hit = if (paused()) null else matcher().match(query.name)
         if (hit != null && hit.blocked) {
             val response = DnsCodec.buildBlockedResponse(query, blockResponse())
             writeAnswer(packet, response)
             onBlocked(query.name, hit.rule?.groupId ?: "block")
+            traffic.record(
+                host = query.name,
+                ip = null,
+                port = packet.dstPort,
+                channel = TrafficChannel.DNS,
+                action = TrafficAction.BLOCKED,
+                rule = hit.rule?.groupId ?: "block",
+                latencyMs = elapsedMs(startedNs)
+            )
             return
         }
 
@@ -90,39 +120,96 @@ class DnsProxy(
         if (cached != null && cached.expireAt > System.currentTimeMillis()) {
             val response = DnsCodec.patchId(cached.payload.copyOf(), query.id)
             writeAnswer(packet, response)
+            traffic.record(
+                host = query.name,
+                ip = cached.addresses.firstOrNull(),
+                port = packet.dstPort,
+                channel = TrafficChannel.DNS,
+                action = TrafficAction.CACHED,
+                rule = null,
+                latencyMs = elapsedMs(startedNs)
+            )
             return
         }
 
         val response = forward(query)
         if (response == null) {
             writeAnswer(packet, DnsCodec.buildErrorResponse(query, 2))
+            traffic.record(
+                host = query.name,
+                ip = null,
+                port = packet.dstPort,
+                channel = TrafficChannel.DNS,
+                action = TrafficAction.ERROR,
+                rule = null,
+                latencyMs = elapsedMs(startedNs)
+            )
             return
         }
-        cache[cacheValueKey] = CacheEntry(response.copyOf(), System.currentTimeMillis() + CACHE_MS)
+        val addresses = runCatching { DnsCodec.parseAnswerAddresses(response) }
+            .getOrDefault(emptyList())
+        if (cache.size >= MAX_CACHE) cache.clear()
+        cache[cacheValueKey] = CacheEntry(
+            payload = response.copyOf(),
+            expireAt = System.currentTimeMillis() + CACHE_MS,
+            addresses = addresses
+        )
         writeAnswer(packet, DnsCodec.patchId(response, query.id))
+        traffic.record(
+            host = query.name,
+            ip = addresses.firstOrNull(),
+            port = packet.dstPort,
+            channel = TrafficChannel.DNS,
+            action = TrafficAction.ALLOWED,
+            rule = hit?.rule?.groupId,
+            latencyMs = elapsedMs(startedNs)
+        )
     }
+
+    private fun elapsedMs(startedNs: Long): Long =
+        (System.nanoTime() - startedNs) / 1_000_000L
 
     private fun forward(query: DnsQuestion): ByteArray? {
         val server = runCatching { InetAddress.getByName(upstream()) }.getOrNull() ?: return null
-        val socket = try {
+        val socket = socket() ?: return null
+        return try {
+            socket.soTimeout = 4000
+            val request = DatagramPacket(query.payload, query.payload.size, server, 53)
+            socket.send(request)
+            val deadline = System.currentTimeMillis() + 4000
+            val buffer = ByteArray(4096)
+            while (System.currentTimeMillis() < deadline) {
+                val response = DatagramPacket(buffer, buffer.size)
+                socket.receive(response)
+                // 复用 socket 时可能收到上一条查询的迟到应答，按 DNS id 丢弃。
+                if (response.length >= 2 && DnsCodec.readU16(buffer, 0) == query.id) {
+                    return buffer.copyOf(response.length)
+                }
+            }
+            null
+        } catch (_: Exception) {
+            runCatching { socket.close() }
+            socketLocal.remove()
+            null
+        }
+    }
+
+    /** 每个工作线程复用一个已 protects 的 UDP socket，避免每次查询都新建。 */
+    private fun socket(): DatagramSocket? {
+        val existing = socketLocal.get()
+        if (existing != null && !existing.isClosed) return existing
+        val created = try {
             DatagramSocket()
         } catch (_: Exception) {
             return null
         }
-        return try {
-            if (!protect(socket)) return null
-            socket.soTimeout = 4000
-            val request = DatagramPacket(query.payload, query.payload.size, server, 53)
-            socket.send(request)
-            val buffer = ByteArray(4096)
-            val response = DatagramPacket(buffer, buffer.size)
-            socket.receive(response)
-            buffer.copyOf(response.length)
-        } catch (_: Exception) {
-            null
-        } finally {
-            runCatching { socket.close() }
+        if (!protect(created)) {
+            runCatching { created.close() }
+            return null
         }
+        sockets.add(created)
+        socketLocal.set(created)
+        return created
     }
 
     private fun writeAnswer(request: Packet, dnsPayload: ByteArray) {
@@ -132,10 +219,15 @@ class DnsProxy(
         }
     }
 
-    private data class CacheEntry(val payload: ByteArray, val expireAt: Long)
+    private data class CacheEntry(
+        val payload: ByteArray,
+        val expireAt: Long,
+        val addresses: List<String> = emptyList()
+    )
 
     companion object {
         private const val CACHE_MS = 30_000L
+        private const val MAX_CACHE = 2048
     }
 }
 

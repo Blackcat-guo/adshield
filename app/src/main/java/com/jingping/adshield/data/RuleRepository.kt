@@ -96,7 +96,7 @@ class RuleRepository(
     fun rebuild(): RuleEngine {
         val engine = RuleEngine.of(effectiveGroups())
         _engine.value = engine
-        RuleRuntime.engine = engine
+        RuleRuntime.set(engine)
         return engine
     }
 
@@ -120,8 +120,16 @@ class RuleRepository(
 object RuleRuntime {
     @Volatile
     var engine: RuleEngine = RuleEngine.empty()
+        private set
+
+    private val _generation = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** 每次重建规则自增；DNS 缓存据此失效，让“放行/拦截”立即生效。 */
+    val generation: Long
+        get() = _generation.get()
 
     fun set(engine: RuleEngine) {
         this.engine = engine
+        _generation.incrementAndGet()
     }
 }

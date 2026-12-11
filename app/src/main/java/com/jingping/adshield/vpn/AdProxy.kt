@@ -1,6 +1,9 @@
 package com.jingping.adshield.vpn
 
 import com.jingping.adshield.core.DomainMatcher
+import com.jingping.adshield.data.TrafficAction
+import com.jingping.adshield.data.TrafficChannel
+import com.jingping.adshield.data.TrafficSink
 import com.jingping.adshield.data.UpstreamProxy
 import com.jingping.adshield.data.UpstreamType
 import java.io.BufferedInputStream
@@ -27,7 +30,8 @@ class AdProxy(
     private val matcher: () -> DomainMatcher,
     private val protect: (Socket) -> Boolean,
     private val onBlocked: (host: String, ruleId: String) -> Unit,
-    private val upstreamProvider: () -> UpstreamProxy? = { null }
+    private val upstreamProvider: () -> UpstreamProxy? = { null },
+    private val traffic: TrafficSink = TrafficSink.NONE
 ) {
     private val running = AtomicBoolean(false)
     private var server: ServerSocket? = null
@@ -98,27 +102,38 @@ class AdProxy(
             return
         }
 
+        val startedNs = System.nanoTime()
+        val channel = if (request.method == "CONNECT") TrafficChannel.HTTPS else TrafficChannel.HTTP
         val hit = matcher().match(request.host)
         if (hit != null && hit.blocked) {
             onBlocked(request.host, hit.rule?.groupId ?: "proxy")
+            recordTraffic(request, channel, TrafficAction.BLOCKED, hit.rule?.groupId ?: "proxy", startedNs)
             writeForbidden(clientOut)
             return
         }
 
         val upstreamProxy = upstreamProvider()
         if (upstreamProxy != null && upstreamProxy.enabled) {
-            processViaUpstream(upstreamProxy, request, head, clientIn, clientOut)
+            processViaUpstream(upstreamProxy, request, head, clientIn, clientOut, channel, startedNs)
             return
         }
 
         val upstream = Socket()
         try {
             if (!protect(upstream)) {
+                recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
                 writeBadGateway(clientOut)
                 return
             }
-            upstream.connect(InetSocketAddress(request.host, request.port), 15000)
+            try {
+                upstream.connect(InetSocketAddress(request.host, request.port), 15000)
+            } catch (_: Exception) {
+                recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
+                writeBadGateway(clientOut)
+                return
+            }
             upstream.soTimeout = 0
+            recordTraffic(request, channel, TrafficAction.ALLOWED, hit?.rule?.groupId, startedNs)
 
             if (request.method == "CONNECT") {
                 clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
@@ -140,15 +155,24 @@ class AdProxy(
         request: ProxyRequestParser.Request,
         head: ByteArray,
         clientIn: InputStream,
-        clientOut: OutputStream
+        clientOut: OutputStream,
+        channel: TrafficChannel,
+        startedNs: Long
     ) {
         val upstream = Socket()
         try {
             if (!protect(upstream)) {
+                recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
                 writeBadGateway(clientOut)
                 return
             }
-            upstream.connect(InetSocketAddress(proxy.host, proxy.port), 15000)
+            try {
+                upstream.connect(InetSocketAddress(proxy.host, proxy.port), 15000)
+            } catch (_: Exception) {
+                recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
+                writeBadGateway(clientOut)
+                return
+            }
             upstream.soTimeout = 15000
             val out = upstream.getOutputStream()
             val input = BufferedInputStream(upstream.getInputStream())
@@ -164,27 +188,32 @@ class AdProxy(
                         out.flush()
                         val status = readLine(input)
                         if (!status.contains(" 200 ")) {
+                            recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
                             writeBadGateway(clientOut)
                             return
                         }
                         while (readLine(input).isNotEmpty()) {
                             // drain proxy headers
                         }
+                        recordTraffic(request, channel, TrafficAction.ALLOWED, null, startedNs)
                         clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
                         clientOut.flush()
                         relay(clientIn, clientOut, upstream, input, out)
                     } else {
                         out.write(head)
                         out.flush()
+                        recordTraffic(request, channel, TrafficAction.ALLOWED, null, startedNs)
                         relay(clientIn, clientOut, upstream, input, out)
                     }
                 }
 
                 UpstreamType.SOCKS5 -> {
                     if (!Socks5.connect(out, input, request.host, request.port)) {
+                        recordTraffic(request, channel, TrafficAction.ERROR, null, startedNs)
                         writeBadGateway(clientOut)
                         return
                     }
+                    recordTraffic(request, channel, TrafficAction.ALLOWED, null, startedNs)
                     if (request.method == "CONNECT") {
                         clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
                         clientOut.flush()
@@ -201,6 +230,24 @@ class AdProxy(
         } finally {
             runCatching { upstream.close() }
         }
+    }
+
+    private fun recordTraffic(
+        request: ProxyRequestParser.Request,
+        channel: TrafficChannel,
+        action: TrafficAction,
+        rule: String?,
+        startedNs: Long
+    ) {
+        traffic.record(
+            host = request.host,
+            ip = null,
+            port = request.port,
+            channel = channel,
+            action = action,
+            rule = rule,
+            latencyMs = (System.nanoTime() - startedNs) / 1_000_000L
+        )
     }
 
     private fun relay(

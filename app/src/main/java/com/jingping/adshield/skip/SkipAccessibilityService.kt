@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Toast
 import com.jingping.adshield.AppGraph
 import com.jingping.adshield.core.SkipMatcher
 import com.jingping.adshield.core.UiNodeSnapshot
@@ -23,6 +24,7 @@ class SkipAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val pending = AtomicBoolean(false)
     private var lastScanPackage: String = ""
+    private val overlay by lazy { AdDomainOverlay(this) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -32,6 +34,14 @@ class SkipAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg == packageName) return
+
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED) {
+            if (AppGraph.settings.longPressIdentify.value && shouldHandle(pkg)) {
+                handleLongPress(event)
+            }
+            return
+        }
+
         if (!AppGraph.settings.skipEnabled.value) return
         if (!shouldHandle(pkg)) return
 
@@ -44,6 +54,48 @@ class SkipAccessibilityService : AccessibilityService() {
             pending.set(false)
             scanAndClick(pkg)
         }, delay)
+    }
+
+    /** 长按识别：把长按元素附近的最近网络请求列出，用户点选后立即写规则。 */
+    private fun handleLongPress(event: AccessibilityEvent) {
+        val source = event.source
+        val label = source?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: source?.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: event.text?.joinToString(" ")?.trim()?.takeIf { it.isNotEmpty() }
+        val events = AppGraph.traffic.recentSince(8_000L, 40)
+        if (events.isEmpty()) {
+            Toast.makeText(this, "最近 8 秒没有网络请求，请先开启防护", Toast.LENGTH_SHORT).show()
+            return
+        }
+        overlay.show(
+            anchorLabel = label,
+            events = events,
+            onBlock = { host -> applyDomainRule(host, allow = false) },
+            onAllow = { host -> applyDomainRule(host, allow = true) }
+        )
+    }
+
+    /** 与设置页的域名管理保持一致：写入前先从黑白名单中移除同名条目，避免冲突。 */
+    private fun applyDomainRule(host: String, allow: Boolean) {
+        val target = host.trim().lowercase()
+        if (target.isEmpty()) return
+        val settings = AppGraph.settings
+        fun filter(text: String): String = text.lines()
+            .filter { line ->
+                line.trim().substringAfterLast(' ')
+                    .removePrefix("@@").removePrefix("||").removeSuffix("^")
+                    .lowercase() != target
+            }
+            .joinToString("\n")
+            .trim()
+        fun append(text: String): String = if (text.isBlank()) target else text + "\n" + target
+
+        val custom = filter(settings.customRules.value)
+        val whitelist = filter(settings.whitelist.value)
+        if (allow) settings.setWhitelist(append(whitelist)) else settings.setCustomRules(append(custom))
+        if (allow) settings.setCustomRules(custom) else settings.setWhitelist(whitelist)
+        AppGraph.rules.rebuild()
+        Toast.makeText(this, (if (allow) "已放行 " else "已拦截 ") + target, Toast.LENGTH_SHORT).show()
     }
 
     private fun shouldHandle(pkg: String): Boolean {
@@ -132,6 +184,7 @@ class SkipAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        overlay.dismiss()
         super.onDestroy()
     }
 }

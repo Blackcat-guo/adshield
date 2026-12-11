@@ -18,6 +18,9 @@ class SettingsStore(context: Context) {
     private val _listenRewardGuard = MutableStateFlow(prefs.getBoolean(KEY_LISTEN_GUARD, true))
     val listenRewardGuard: StateFlow<Boolean> = _listenRewardGuard.asStateFlow()
 
+    private val _longPressIdentify = MutableStateFlow(prefs.getBoolean(KEY_LONG_PRESS, true))
+    val longPressIdentify: StateFlow<Boolean> = _longPressIdentify.asStateFlow()
+
     private val _filterMode = MutableStateFlow(
         runCatching { FilterMode.valueOf(prefs.getString(KEY_FILTER_MODE, FilterMode.SELECTED.name)!!) }
             .getOrDefault(FilterMode.SELECTED)
@@ -82,6 +85,11 @@ class SettingsStore(context: Context) {
     fun setListenRewardGuard(value: Boolean) {
         prefs.edit().putBoolean(KEY_LISTEN_GUARD, value).apply()
         _listenRewardGuard.value = value
+    }
+
+    fun setLongPressIdentify(value: Boolean) {
+        prefs.edit().putBoolean(KEY_LONG_PRESS, value).apply()
+        _longPressIdentify.value = value
     }
 
     fun setFilterMode(value: FilterMode) {
@@ -180,6 +188,7 @@ class SettingsStore(context: Context) {
             upstreamPort = _upstreamPort.value,
             skipEnabled = _skipEnabled.value,
             listenRewardGuard = _listenRewardGuard.value,
+            longPressIdentify = _longPressIdentify.value,
             autoUpdate = _autoUpdate.value,
             strongMode = _strongMode.value,
             compatMode = _compatMode.value,
@@ -214,6 +223,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_UPSTREAM_PORT, port)
             .putBoolean(KEY_SKIP, payload.skipEnabled)
             .putBoolean(KEY_LISTEN_GUARD, payload.listenRewardGuard)
+            .putBoolean(KEY_LONG_PRESS, payload.longPressIdentify)
             .putBoolean(KEY_AUTO_UPDATE, payload.autoUpdate)
             .putBoolean(KEY_STRONG_MODE, payload.strongMode)
             .putBoolean(KEY_COMPAT_MODE, payload.compatMode)
@@ -234,16 +244,18 @@ class SettingsStore(context: Context) {
         _upstreamPort.value = port
         _skipEnabled.value = payload.skipEnabled
         _listenRewardGuard.value = payload.listenRewardGuard
+        _longPressIdentify.value = payload.longPressIdentify
         _autoUpdate.value = payload.autoUpdate
         _strongMode.value = payload.strongMode
         _compatMode.value = payload.compatMode
-        return 15 + payload.groups.size
+        return 16 + payload.groups.size
     }
 
     companion object {
         const val DEFAULT_APP = "com.dragon.read"
         private const val KEY_SKIP = "skip_enabled"
         private const val KEY_LISTEN_GUARD = "listen_reward_guard"
+        private const val KEY_LONG_PRESS = "long_press_identify"
         private const val KEY_FILTER_MODE = "filter_mode"
         private const val KEY_SELECTED = "selected_packages"
         private const val KEY_CUSTOM_RULES = "custom_rules"

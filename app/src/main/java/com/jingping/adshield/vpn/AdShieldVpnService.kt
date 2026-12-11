@@ -72,7 +72,8 @@ class AdShieldVpnService : VpnService() {
                     runCatching { AppGraph.stats.recordBlocked(host, ruleId) }
                     maybeNotify()
                 },
-                upstreamProvider = { AppGraph.settings.upstreamProxy() }
+                upstreamProvider = { AppGraph.settings.upstreamProxy() },
+                traffic = AppGraph.traffic
             )
             if (!local.start(AdProxy.DEFAULT_PORT)) {
                 VpnState.setError("强力模式启动失败：本地代理端口被占用")
@@ -117,7 +118,8 @@ class AdShieldVpnService : VpnService() {
             onBlocked = { host, ruleId ->
                 runCatching { AppGraph.stats.recordBlocked(host, ruleId) }
                 maybeNotify()
-            }
+            },
+            traffic = AppGraph.traffic
         )
         proxy = dnsProxy
         dnsProxy.start()

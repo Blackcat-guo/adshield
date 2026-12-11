@@ -79,12 +79,74 @@ object DnsCodec {
         return out
     }
 
+    /**
+     * 从 DNS 应答中提取 A/AAAA 记录，仅用于实时流量展示；遇到无法解析的记录时返回已解析的部分。
+     */
+    fun parseAnswerAddresses(payload: ByteArray, length: Int = payload.size): List<String> {
+        if (length < 12) return emptyList()
+        val questionCount = readU16(payload, 4)
+        val answerCount = readU16(payload, 6)
+        if (answerCount <= 0) return emptyList()
+        var offset = 12
+        repeat(questionCount) {
+            val question = readName(payload, offset, length) ?: return emptyList()
+            offset = question.second + 4
+            if (offset > length) return emptyList()
+        }
+        val addresses = ArrayList<String>(answerCount.coerceAtMost(8))
+        repeat(answerCount) {
+            val recordName = readName(payload, offset, length) ?: return addresses
+            offset = recordName.second
+            if (offset + 10 > length) return addresses
+            val type = readU16(payload, offset)
+            val dataLength = readU16(payload, offset + 8)
+            val dataOffset = offset + 10
+            if (dataOffset + dataLength > length) return addresses
+            when (type) {
+                1 -> if (dataLength == 4) {
+                    addresses.add(
+                        (0 until 4).joinToString(".") {
+                            (payload[dataOffset + it].toInt() and 0xFF).toString()
+                        }
+                    )
+                }
+                28 -> if (dataLength == 16) addresses.add(formatIpv6(payload, dataOffset))
+            }
+            offset = dataOffset + dataLength
+        }
+        return addresses
+    }
+
     fun patchId(payload: ByteArray, id: Int): ByteArray {
         if (payload.size >= 2) {
             payload[0] = ((id shr 8) and 0xFF).toByte()
             payload[1] = (id and 0xFF).toByte()
         }
         return payload
+    }
+
+    private fun formatIpv6(data: ByteArray, offset: Int): String {
+        val groups = IntArray(8) { readU16(data, offset + it * 2) }
+        var bestStart = -1
+        var bestLength = 0
+        var index = 0
+        while (index < groups.size) {
+            if (groups[index] != 0) {
+                index++
+                continue
+            }
+            var end = index
+            while (end < groups.size && groups[end] == 0) end++
+            if (end - index > bestLength) {
+                bestLength = end - index
+                bestStart = index
+            }
+            index = end
+        }
+        if (bestLength < 2) return groups.joinToString(":") { it.toString(16) }
+        val head = (0 until bestStart).joinToString(":") { groups[it].toString(16) }
+        val tail = (bestStart + bestLength until groups.size).joinToString(":") { groups[it].toString(16) }
+        return head + "::" + tail
     }
 
     private fun normalize(raw: String): String {
