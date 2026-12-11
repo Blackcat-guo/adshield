@@ -1,0 +1,17 @@
+# =====================================================================
+# AdShield 净屏 · 内置规则资产（番茄小说视频广告）
+# 说明：番茄小说的开屏/激励视频由穿山甲（Pangle/CSJ）与头条广告域提供。
+#       本组只收录广告 API/素材域，不封 snssdk.com/toutiao.com 整域；
+#       pangolin*.snssdk.com 是穿山甲广告 API 专用子域，经 anti-AD 与
+#       AdGuard 中文规则交叉确认，不属于番茄正文/图片链路。
+# 来源：anti-AD（MIT）https://github.com/privacy-protection-tools/anti-AD
+# 抓取日期：2026-12-11
+# 匹配：后缀匹配（example.com 同时命中 a.example.com）
+# =====================================================================
+pangolin.snssdk.com
+pangolin-hl.snssdk.com
+pangolin-lf.snssdk.com
+pangolin-lq.snssdk.com
+ad.toutiao.com
+adshare.toutiao.com
+dsp.toutiao.com

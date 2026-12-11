@@ -1,0 +1,51 @@
+# =====================================================================
+# AdShield 净屏 · 内置规则资产（快手联盟 · kuaishou）
+# 来源：anti-AD（MIT）https://github.com/privacy-protection-tools/anti-AD；GoodbyeAds（MIT）https://github.com/8680/GOODBYEADS；AdGuard ChineseFilter（交叉验证）https://github.com/AdguardTeam/AdguardFilters
+# 抓取日期：2026-12-11
+# 匹配：一行一个域名；后缀匹配（example.com 同时命中 a.example.com）
+#       "*" 为通配（* 可匹配任意字符，含点）
+# 说明：只收录广告联盟域名，不含快手主站内容与直播域名。
+# =====================================================================
+adbkwai.com
+adkwai.com
+adtrack.e.kuaishou.com
+adukwai.com
+api.e.kuaishou.com
+api.kwaizt.com
+api2.e.kuaishou.com
+csplog.kwai-pro.com
+e.kuaishou.cn
+e.kuaishou.com
+kuaishouzt.com
+kwai-pro.com
+kwaipros.com
+kwaizt.com
+logsdk.kwai-pro.com
+open.e.kuaishou.cn
+open.e.kuaishou.com
+open.kuaishouzt.com
+open.kwaizt.com
+p1-ad.adukwai.com
+p1-jx.adukwai.com
+p1-lm.adkwai.com
+p1-lm.adukwai.com
+p1.adkwai.com
+p2-ad.adukwai.com
+p2-jx.adukwai.com
+p2-lm.adkwai.com
+p2-lm.adukwai.com
+p3-ad.adukwai.com
+p3-lm.adkwai.com
+p3.adkwai.com
+p4-ad.adukwai.com
+p5-ad.adukwai.com
+p66-ad.adkwai.com
+promotion-partner.kuaishou.com
+ulog.kwai-pro.com
+ulog.kwaipros.com
+ulog1-us.kwai-pro.com
+ulog2-us.kwaipros.com
+v1-lm.adukwai.com
+v2-lm.adukwai.com
+v4-lm.adukwai.com
+wlog.kuaishou.com

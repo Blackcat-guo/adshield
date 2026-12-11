@@ -1,0 +1,81 @@
+# =====================================================================
+# AdShield 净屏 · 内置规则资产（优量汇 / 广点通 · gdt）
+# 来源：anti-AD（MIT）https://github.com/privacy-protection-tools/anti-AD；GoodbyeAds（MIT）https://github.com/8680/GOODBYEADS；AdGuard ChineseFilter（交叉验证）https://github.com/AdguardTeam/AdguardFilters
+# 抓取日期：2026-12-11
+# 匹配：一行一个域名；后缀匹配（example.com 同时命中 a.example.com）
+#       "*" 为通配（* 可匹配任意字符，含点）
+# 说明：只封 gdt 与腾讯广告子域，不封 qq.com 整域；e.qq.com 仅收录广告点击/SDK 子域。
+# =====================================================================
+ad.qq.com
+adnet.qq.com
+adrdir.qq.com
+adsclick.qq.com
+adsfile.qq.com
+adsgroup.qq.com
+adshmct.qq.com
+adshmmsg.qq.com
+adslvfile.qq.com
+adslvseed.qq.com
+adsmind.apdcdn.tc.qq.com
+adsmind.gdtimg.com
+adsmind.tc.qq.com
+adsmind.ugdtimg.com
+adsrich.qq.com
+adss.video.qq.com
+adstestview.qq.com
+adstextview.qq.com
+adsview.qq.com
+adsview2.qq.com
+adver.qq.com
+c.gdt.qq.com
+c2.gdt.qq.com
+canvas-cdn.gdt.qq.com
+canvas.gdt.qq.com
+cm.e.qq.com
+d.gdt.qq.com
+e.qq.com
+gdt.qq.com
+gdtimg.com
+i.gdt.qq.com
+ii.gdt.qq.com
+info.gdt.qq.com
+infotrack.gdt.qq.com
+ipv4.gdt.qq.com
+m.gdt.qq.com
+mi.gdt.qq.com
+mobwin.app.qq.com
+mqqad.cs0309.html5.qq.com
+mqqad.html5.qq.com
+mqqadr.reader.qq.com
+mqqadr.showreader.qq.com
+nc.gdt.qq.com
+oimsgad.qq.com
+pgdt.ugdtimg.com
+public.gdtimg.com
+q.i.gdt.qq.com
+qzs.gdtimg.com
+review.gdtimg.com
+rm.gdt.qq.com
+rpt.gdt.qq.com
+s.gdt.qq.com
+sdk.e.qq.com
+sdkreport.e.qq.com
+t.gdt.qq.com
+tangram.e.qq.com
+tmead.y.qq.com
+tmeadbak.y.qq.com
+tmeadcomm.y.qq.com
+ugdtimg.com
+union.discuz.qq.com
+union.gdtimg.com
+v.gdt.qq.com
+v2.gdt.qq.com
+v2mi.gdt.qq.com
+v3.gdt.qq.com
+v6ii.gdt.qq.com
+vr.gdt.qq.com
+win.gdt.qq.com
+wxsnsad.tc.qq.com
+x.adnet.qq.com
+xc.gdt.qq.com
+xj.gdt.qq.com

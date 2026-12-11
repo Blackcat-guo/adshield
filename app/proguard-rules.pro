@@ -1,0 +1,3 @@
+-keep class com.jingping.adshield.** { *; }
+-keepclassmembers class * implements android.os.Parcelable { *; }
+-dontwarn org.jetbrains.annotations.**

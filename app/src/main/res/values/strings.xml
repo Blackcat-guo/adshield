@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">净屏</string>
+    <string name="accessibility_service_label">净屏 · 广告跳过</string>
+    <string name="accessibility_service_description">自动识别并点击开屏、激励视频等广告的「跳过 / 关闭」按钮。只在你选定的应用内生效，不会读取账号密码等输入内容。</string>
+    <string name="tile_label">净屏广告拦截</string>
+    <string name="notification_channel_name">防护状态</string>
+</resources>

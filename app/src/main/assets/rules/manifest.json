@@ -1,0 +1,60 @@
+{
+  "groups": [
+    {
+      "id": "pangle",
+      "name": "穿山甲联盟",
+      "description": "字节跳动 Pangle / CSJ 广告 SDK 与素材 CDN",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "pangle.txt"
+    },
+    {
+      "id": "fanqie_video",
+      "name": "番茄视频广告",
+      "description": "番茄小说开屏/激励视频的 Pangle 核心 API 与头条广告域",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "fanqie_video.txt"
+    },
+    {
+      "id": "gdt",
+      "name": "优量汇 / 广点通",
+      "description": "腾讯广告优量汇（GDT）与广点通广告子域",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "gdt.txt"
+    },
+    {
+      "id": "kuaishou",
+      "name": "快手联盟",
+      "description": "快手联盟 / Kwai 广告 SDK 与素材 CDN",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "kuaishou.txt"
+    },
+    {
+      "id": "baidu",
+      "name": "百度联盟 / 百青藤",
+      "description": "百度联盟（mobads）/ 百青藤广告 SDK",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "baidu.txt"
+    },
+    {
+      "id": "general",
+      "name": "通用广告",
+      "description": "中文 App 常见开屏/激励视频广告与聚合 SDK（不含穿山甲）",
+      "category": "ad",
+      "defaultEnabled": true,
+      "file": "general.txt"
+    },
+    {
+      "id": "tracker",
+      "name": "统计与归因",
+      "description": "统计、归因、崩溃与推送 SDK（默认关闭）",
+      "category": "ad",
+      "defaultEnabled": false,
+      "file": "tracker.txt"
+    }
+  ]
+}

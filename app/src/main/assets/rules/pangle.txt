@@ -1,0 +1,81 @@
+# =====================================================================
+# AdShield 净屏 · 内置规则资产（穿山甲联盟 · pangle）
+# 来源：anti-AD（MIT）https://github.com/privacy-protection-tools/anti-AD；GoodbyeAds（MIT）https://github.com/8680/GOODBYEADS；AdGuard ChineseFilter（交叉验证）https://github.com/AdguardTeam/AdguardFilters
+# 抓取日期：2026-12-11
+# 匹配：一行一个域名；后缀匹配（example.com 同时命中 a.example.com）
+#       "*" 为通配（* 可匹配任意字符，含点）
+# 说明：仅收录 Pangle/CSJ 自有域名；snssdk/pstatp/byteimg/toutiao/bytedance/fqnovel 等番茄正文域一律不写入。
+# =====================================================================
+access.pangolin-sdk-toutiao-b.com
+analytics.pangle-ads.com
+api-access.pangolin-sdk-toutiao-b.com
+api-access.pangolin-sdk-toutiao.com
+api-access.pangolin-sdk-toutiao1.com
+api-access.pangolin-sdk-toutiao2.com
+api-access.pangolin-sdk-toutiao3.com
+api-access.pangolin-sdk-toutiao4.com
+api-access.pangolin-sdk-toutiao5.com
+csjplatform.com
+ether-pack.pangolin-sdk-toutiao.com
+gromore.pangolin-sdk-toutiao.com
+i18n-pglstatp.com
+lf-static.tiktokpangle-cdn-us.com
+lf3-ad-union-sdk.pglstatp-toutiao.com
+lf6-ad-union-sdk.pglstatp-toutiao.com
+log-api.pangolin-sdk-toutiao-b.com
+log-api.pangolin-sdk-toutiao.com
+novel.pangolin-sdk-toutiao.com
+p1-be-endcard.pglstatp-toutiao.com
+p1-be-pack-sign.pglstatp-toutiao.com
+p2-be-pack-sign.pglstatp-toutiao.com
+p3-be-pack-sign.pglstatp-toutiao.com
+p4-be-pack-sign.pglstatp-toutiao.com
+p5-be-pack-sign.pglstatp-toutiao.com
+p6-be-pack-sign.pglstatp-toutiao.com
+pangle-ads.com
+pangle.cn
+pangleglobal.com
+pangolin-dsp-toutiao-b.com
+pangolin-dsp-toutiao.com
+pangolin-sdk-toutiao-b.com
+pangolin-sdk-toutiao.com
+pangolin-sdk-toutiao1.com
+pangolin16.isnssdk.com
+pangolin16.sgsnssdk.com
+panplayable-toutiao-b.com
+panplayable-toutiao.com
+pglstatp-sdk-toutiao.com
+pglstatp-snssdk-toutiao.com
+pglstatp-toutiao-b.com
+pglstatp-toutiao.com
+s3-fe-scm.pglstatp-toutiao.com
+sf1-be-pack.pglstatp-toutiao.com
+sf1-fe-pack.pglstatp-toutiao.com
+sf1-fe-tos.pglstatp-toutiao.com
+sf16-static.i18n-pglstatp.com
+sf3-be-pack.pglstatp-toutiao.com
+sf3-fe-tos.pglstatp-toutiao.com
+sf6-be-pack.pglstatp-toutiao.com
+sf6-fe-pack.pglstatp-toutiao.com
+sfl-fe-tos.pglstatp-toutiao.com
+tiktokpangle-cdn-us.com
+v1-be-pack.pglstatp-toutiao.com
+v1-fe-pack.pglstatp-toutiao.com
+v3-be-pack.pglstatp-toutiao.com
+v3-fe-pack.pglstatp-toutiao.com
+v6-be-pack.pglstatp-toutiao.com
+v6-fe-pack.pglstatp-toutiao.com
+# --- 通配规则：覆盖同族分片主机（GoodbyeAds 中以通配形式收录）---
+*-be-pack-sign.pglstatp-toutiao.com
+access.pangolin-sdk-toutiao-*.com
+api-access.pangolin-sdk-toutiao-*.com
+log-api.pangolin-sdk-toutiao-*.com
+s*-fe-scm.pglstatp-toutiao.com
+sf*-fe-tos.pglstatp-toutiao.com
+v*-be-pack.pglstatp-toutiao.com
+# --- 暂缓启用（默认注释）：以下为穿山甲广告 API 的精确子域，但同属番茄小说所在的 snssdk 家族，
+# --- 真机验证 FANQIE_VALIDATION.md 全部通过、确认正文不受影响后，再由维护者手动取消注释。
+# pangolin.snssdk.com
+# pangolin-hl.snssdk.com
+# pangolin-lf.snssdk.com
+# pangolin-lq.snssdk.com
