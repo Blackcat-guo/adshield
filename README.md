@@ -21,9 +21,12 @@
 - **上游代理（共用 VPN）**：强力模式下可把 HTTP/HTTPS 流量转给其他 VPN 的本机代理（HTTP/SOCKS5，如 Clash 7890、v2rayNG 10808），实现 AdShield 做唯一 VPN、其他 VPN 负责出站。
 - **可验证**：内置规则自检、拦截日志、番茄小说体检、一键导出诊断到 下载/DSH-Go/adshield/。
 
-## 安装
+## 下载
 
-APK 输出：`app/build/outputs/apk/debug/app-debug.apk`（当前版本 1.4.0）。
+- GitHub Releases：[净屏 AdShield v1.4.0](https://github.com/Blackcat-guo/adshield/releases/tag/v1.4.0)（debug 签名 APK，仅供个人测试）。
+- 也可以自行构建，APK 输出：`app/build/outputs/apk/debug/app-debug.apk`（当前版本 1.4.0）。
+
+## 安装
 
 1. 安装 APK。
 2. 打开「净屏」，按首页提示授予 VPN 与通知权限。
