@@ -205,7 +205,9 @@ class DnsCodecTest {
             val fixed = ByteArray(10)
             DnsCodec.writeU16(fixed, 0, type)
             DnsCodec.writeU16(fixed, 2, 1)
-            DnsCodec.writeU16(fixed, 4, 60)
+            // TTL 是 4 字节：高 16 位为 0，低 16 位写 60 秒。
+            DnsCodec.writeU16(fixed, 4, 0)
+            DnsCodec.writeU16(fixed, 6, 60)
             DnsCodec.writeU16(fixed, 8, data.size)
             out.write(fixed)
             out.write(data)

@@ -112,7 +112,7 @@ fun SettingsScreen(
         item {
             LargeTitle(
                 title = "设置",
-                subtitle = "净屏 AdShield 1.7.0",
+                subtitle = "净屏 AdShield 1.7.1",
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
         }
@@ -472,7 +472,7 @@ fun SettingsScreen(
                 IosDivider()
                 IosRow(
                     title = "后台常驻",
-                    subtitle = "从最近任务划掉后自动恢复防护；关闭可进一步省电",
+                    subtitle = "划掉最近任务后自动恢复防护；关闭则结束当前防护以省电",
                     icon = IosIconType.SHIELD,
                     iconTint = colors.success,
                     trailing = {
@@ -578,7 +578,7 @@ fun SettingsScreen(
             IosCard(title = "关于") {
                 IosRow(
                     title = "净屏 AdShield",
-                    subtitle = "版本 1.7.0 · 本地优先的广告拦截工具",
+                    subtitle = "版本 1.7.1 · 本地优先的广告拦截工具",
                     icon = IosIconType.SHIELD_CHECK,
                     iconTint = colors.success
                 )
@@ -610,7 +610,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(20.dp))
             CaptionText(
-                text = "净屏 AdShield · 1.7.0",
+                text = "净屏 AdShield · 1.7.1",
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))

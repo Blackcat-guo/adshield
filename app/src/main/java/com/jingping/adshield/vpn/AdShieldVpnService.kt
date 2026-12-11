@@ -259,16 +259,20 @@ class AdShieldVpnService : VpnService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // “后台常驻”开启时，从最近任务划掉后把前台服务重新拉起；
-        // 关闭时保持系统默认行为，不再占用后台资源。
-        if (!stopping.get() && VpnState.running.value && AppGraph.settings.backgroundResident.value) {
-            val restart = Intent(this, AdShieldVpnService::class.java).setAction(ACTION_START)
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(restart)
-                } else {
-                    startService(restart)
+        // manifest 里 stopWithTask=false，保证划掉任务时还能收到这个回调。
+        // 常驻开启：重新拉起前台服务；常驻关闭：结束当前 VPN，避免划掉后仍占后台。
+        if (!stopping.get() && VpnState.running.value) {
+            if (AppGraph.settings.backgroundResident.value) {
+                val restart = Intent(this, AdShieldVpnService::class.java).setAction(ACTION_START)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(restart)
+                    } else {
+                        startService(restart)
+                    }
                 }
+            } else {
+                shutdown()
             }
         }
         super.onTaskRemoved(rootIntent)
