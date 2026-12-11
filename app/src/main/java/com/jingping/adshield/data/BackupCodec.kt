@@ -29,6 +29,8 @@ data class BackupPayload(
     @SerialName("auto_update") val autoUpdate: Boolean = false,
     @SerialName("strong_mode") val strongMode: Boolean = false,
     @SerialName("compat_mode") val compatMode: Boolean = false,
+    @SerialName("background_resident") val backgroundResident: Boolean = true,
+    @SerialName("memory_saver") val memorySaver: Boolean = true,
     @SerialName("groups") val groups: Map<String, Boolean> = emptyMap()
 ) {
     companion object {

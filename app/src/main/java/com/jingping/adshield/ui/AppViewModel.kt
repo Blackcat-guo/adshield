@@ -23,6 +23,8 @@ import com.jingping.adshield.data.BackupPayload
 import com.jingping.adshield.data.BlockLog
 import com.jingping.adshield.data.BlockResponse
 import com.jingping.adshield.data.FilterMode
+import com.jingping.adshield.data.MemoryFormat
+import com.jingping.adshield.data.MemorySnapshot
 import com.jingping.adshield.data.RuleRepository
 import com.jingping.adshield.data.StatsStore
 import com.jingping.adshield.data.ThemeMode
@@ -93,6 +95,9 @@ data class AppUiState(
     val autoUpdate: Boolean = false,
     val strongMode: Boolean = false,
     val compatMode: Boolean = false,
+    val backgroundResident: Boolean = true,
+    val memorySaver: Boolean = true,
+    val memory: MemorySnapshot = MemorySnapshot(),
     val otherVpnActive: Boolean = false,
     val upstreamType: UpstreamType = UpstreamType.DIRECT,
     val upstreamHost: String = "127.0.0.1",
@@ -124,6 +129,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         collectSettings()
         collectStats()
+        AppGraph.memory.start()
         viewModelScope.launch {
             repository.loadBuiltin()
             refreshGroups()
@@ -147,6 +153,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settings.autoUpdate.collect { v -> _state.update { it.copy(autoUpdate = v) } } }
         viewModelScope.launch { settings.strongMode.collect { v -> _state.update { it.copy(strongMode = v) } } }
         viewModelScope.launch { settings.compatMode.collect { v -> _state.update { it.copy(compatMode = v) } } }
+        viewModelScope.launch { settings.backgroundResident.collect { v -> _state.update { it.copy(backgroundResident = v) } } }
+        viewModelScope.launch { settings.memorySaver.collect { v -> _state.update { it.copy(memorySaver = v) } } }
         viewModelScope.launch { settings.upstreamType.collect { v -> _state.update { it.copy(upstreamType = v) } } }
         viewModelScope.launch { settings.upstreamHost.collect { v -> _state.update { it.copy(upstreamHost = v) } } }
         viewModelScope.launch { settings.upstreamPort.collect { v -> _state.update { it.copy(upstreamPort = v) } } }
@@ -174,6 +182,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             AppGraph.traffic.snapshot.collect { snapshot ->
                 _state.update { it.copy(traffic = snapshot) }
+            }
+        }
+        viewModelScope.launch {
+            AppGraph.memory.snapshot.collect { snapshot ->
+                _state.update { it.copy(memory = snapshot) }
             }
         }
     }
@@ -204,6 +217,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLongPressIdentify(value: Boolean) {
         settings.setLongPressIdentify(value)
+    }
+
+    fun setBackgroundResident(value: Boolean) {
+        settings.setBackgroundResident(value)
+    }
+
+    fun setMemorySaver(value: Boolean) {
+        settings.setMemorySaver(value)
+    }
+
+    /** 立即释放可回收缓存并重新采样，返回一句可直接展示的反馈。 */
+    fun releaseMemoryNow(): String {
+        val removed = AppGraph.releaseMemory(true)
+        val snapshot = AppGraph.memory.sample()
+        return if (removed > 0) {
+            "已清理 " + removed + " 条缓存，当前占用 " + MemoryFormat.mb(snapshot.pssMb)
+        } else {
+            "当前占用 " + MemoryFormat.mb(snapshot.pssMb) + "，暂无可清理缓存"
+        }
     }
 
     /** 暂停/恢复实时列表刷新；采集仍在后台继续，恢复后一次性补齐。 */
@@ -602,6 +634,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun isPackageInstalled(context: Context, pkg: String): Boolean =
         runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+
+    override fun onCleared() {
+        // 界面不可见时停止 2 秒一次的内存采样，避免为了“显示内存”而增加后台唤醒。
+        AppGraph.memory.stop()
+        super.onCleared()
+    }
 
     companion object {
         val TEST_DOMAINS = listOf(

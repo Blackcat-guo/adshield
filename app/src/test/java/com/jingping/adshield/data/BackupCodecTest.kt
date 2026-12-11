@@ -26,6 +26,8 @@ class BackupCodecTest {
         autoUpdate = true,
         strongMode = true,
         compatMode = false,
+        backgroundResident = false,
+        memorySaver = false,
         groups = mapOf("pangle" to true, "gdt" to false)
     )
 
@@ -61,6 +63,8 @@ class BackupCodecTest {
         assertNotNull(decoded)
         assertTrue(decoded!!.listenRewardGuard)
         assertTrue(decoded.longPressIdentify)
+        assertTrue(decoded.backgroundResident)
+        assertTrue(decoded.memorySaver)
     }
 
     @Test

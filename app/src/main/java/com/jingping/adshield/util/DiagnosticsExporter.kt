@@ -38,6 +38,12 @@ object DiagnosticsExporter {
         sb.appendLine("过滤模式: " + state.filterMode + " / 选中应用: " + state.selectedPackages.joinToString(","))
         sb.appendLine("规则总数: " + state.ruleTotal + " / 上游 DNS: " + state.dnsUpstream + " / 拦截响应: " + state.blockResponse)
         sb.appendLine("今日拦截: " + state.todayBlocked + " / 累计拦截: " + state.totalBlocked + " / 累计跳过: " + state.totalSkipped)
+        sb.appendLine(
+            "内存: PSS " + state.memory.pssMb + " MB / 堆 " + state.memory.heapUsedMb + "/" + state.memory.heapMaxMb +
+                " MB / 系统可用 " + state.memory.systemAvailableMb + "/" + state.memory.systemTotalMb +
+                " MB / 低内存=" + state.memory.lowMemory
+        )
+        sb.appendLine("后台常驻: " + state.backgroundResident + " / 省内存模式: " + state.memorySaver)
         sb.appendLine()
         sb.appendLine("[规则分组]")
         state.groups.forEach { g ->

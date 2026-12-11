@@ -135,6 +135,23 @@ class TrafficStore(
         }
     }
 
+    /** 低内存时主动收缩保留条数，返回真正移除的条数。 */
+    fun trimTo(max: Int): Int {
+        synchronized(lock) {
+            val target = max.coerceAtLeast(1)
+            var removed = 0
+            while (events.size > target) {
+                events.removeLast()
+                removed += 1
+            }
+            if (removed > 0) {
+                dirty = true
+                publishLocked(clock())
+            }
+            return removed
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
             events.clear()

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jingping.adshield.data.BlockLog
+import com.jingping.adshield.data.MemoryFormat
 import com.jingping.adshield.data.TrafficAction
 import com.jingping.adshield.data.TrafficChannel
 import com.jingping.adshield.data.TrafficEvent
@@ -424,6 +425,28 @@ private fun TrafficStatusCard(
                     color = colors.danger,
                     enabled = traffic.total > 0,
                     onClick = onClear
+                )
+            }
+            IosDivider(startIndent = 16.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = "本应用内存", fontSize = 12.sp, color = colors.textSecondary)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = MemoryFormat.orDash(state.memory.pssMb),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "系统可用 " + MemoryFormat.orDash(state.memory.systemAvailableMb),
+                    fontSize = 11.sp,
+                    color = colors.textTertiary
                 )
             }
         }

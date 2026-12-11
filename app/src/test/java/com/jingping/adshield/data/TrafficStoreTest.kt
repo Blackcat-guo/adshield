@@ -75,6 +75,21 @@ class TrafficStoreTest {
     }
 
     @Test
+    fun trimToDropsOldestEventsButKeepsCounters() {
+        val store = store(capacity = 20)
+        repeat(10) { index -> store.add("host" + index + ".example.com") }
+        store.flush()
+        assertEquals(10, store.snapshot.value.total)
+
+        val removed = store.trimTo(4)
+        assertEquals(6, removed)
+        assertEquals(4, store.snapshot.value.events.size)
+        assertEquals("host9.example.com", store.snapshot.value.events.first().host)
+        assertEquals(10, store.snapshot.value.total)
+        assertEquals(0, store.trimTo(4))
+    }
+
+    @Test
     fun normalizeHostTrimsAndLowercases() {
         assertEquals("example.com", TrafficStore.normalizeHost("  Example.COM.  "))
         assertEquals("10.0.0.1", TrafficStore.normalizeHost("10.0.0.1"))

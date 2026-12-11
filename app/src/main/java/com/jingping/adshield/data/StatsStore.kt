@@ -105,6 +105,25 @@ class StatsStore(context: Context) {
         persistNow()
     }
 
+    /** 不阻塞调用线程的落盘，用于 onTrimMemory 等系统回调。 */
+    fun flushAsync() {
+        worker.removeCallbacks(persistRunnable)
+        worker.post(persistRunnable)
+    }
+
+    /** 低内存时截断最旧的日志，返回真正移除的条数。 */
+    fun trimLogs(max: Int): Int {
+        synchronized(logLock) {
+            val target = max.coerceAtLeast(0)
+            val current = _logs.value
+            if (current.size <= target) return 0
+            val removed = current.size - target
+            _logs.value = current.take(target)
+            schedulePersist()
+            return removed
+        }
+    }
+
     private fun appendLog(log: BlockLog) {
         val list = ArrayList(_logs.value)
         list.add(0, log)

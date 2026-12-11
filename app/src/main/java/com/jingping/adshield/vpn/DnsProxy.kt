@@ -3,6 +3,7 @@ package com.jingping.adshield.vpn
 import android.os.ParcelFileDescriptor
 import com.jingping.adshield.core.DomainMatcher
 import com.jingping.adshield.data.BlockResponse
+import com.jingping.adshield.data.MemoryPressure
 import com.jingping.adshield.data.RuleRuntime
 import com.jingping.adshield.data.TrafficAction
 import com.jingping.adshield.data.TrafficChannel
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class DnsProxy(
     private val tun: ParcelFileDescriptor,
@@ -30,6 +32,7 @@ class DnsProxy(
 ) {
     private val running = AtomicBoolean(false)
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val cacheBytes = AtomicLong(0L)
     private val sockets = ConcurrentLinkedQueue<DatagramSocket>()
     private val socketLocal = ThreadLocal<DatagramSocket?>()
     @Volatile
@@ -95,7 +98,7 @@ class DnsProxy(
         val generation = RuleRuntime.generation
         if (generation != lastGeneration) {
             lastGeneration = generation
-            cache.clear()
+            clearCache()
         }
 
         val hit = if (paused()) null else matcher().match(query.name)
@@ -148,12 +151,17 @@ class DnsProxy(
         }
         val addresses = runCatching { DnsCodec.parseAnswerAddresses(response) }
             .getOrDefault(emptyList())
-        if (cache.size >= MAX_CACHE) cache.clear()
-        cache[cacheValueKey] = CacheEntry(
+        val entry = CacheEntry(
             payload = response.copyOf(),
             expireAt = System.currentTimeMillis() + CACHE_MS,
             addresses = addresses
         )
+        val entrySize = entryBytes(entry)
+        if (cache.size >= cacheLimit() || cacheBytes.get() + entrySize > cacheBudgetBytes()) {
+            clearCache()
+        }
+        val previous = cache.put(cacheValueKey, entry)
+        cacheBytes.addAndGet(entrySize - (previous?.let { entryBytes(it) } ?: 0L))
         writeAnswer(packet, DnsCodec.patchId(response, query.id))
         traffic.record(
             host = query.name,
@@ -225,9 +233,25 @@ class DnsProxy(
         val addresses: List<String> = emptyList()
     )
 
+    private fun clearCache() {
+        cache.clear()
+        cacheBytes.set(0L)
+    }
+
+    /** 低内存时只保留最近一小段缓存，避免 DNS 缓存本身成为内存负担。 */
+    private fun cacheLimit(): Int = if (MemoryPressure.low) LOW_MAX_CACHE else MAX_CACHE
+
+    private fun cacheBudgetBytes(): Long = if (MemoryPressure.low) LOW_CACHE_BYTES else CACHE_BYTES
+
+    private fun entryBytes(entry: CacheEntry): Long =
+        entry.payload.size.toLong() + 96L + entry.addresses.sumOf { it.length.toLong() + 16L }
+
     companion object {
         private const val CACHE_MS = 30_000L
-        private const val MAX_CACHE = 2048
+        private const val MAX_CACHE = 1536
+        private const val CACHE_BYTES = 4L * 1024L * 1024L
+        private const val LOW_MAX_CACHE = 384
+        private const val LOW_CACHE_BYTES = 1L * 1024L * 1024L
     }
 }
 

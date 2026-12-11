@@ -42,6 +42,9 @@ class AdShieldVpnService : VpnService() {
             }
             else -> {
                 if (VpnState.running.value && proxy != null) {
+                    // 从最近任务划掉后可能通过 startForegroundService 重新拉起，
+                    // 这里再声明一次前台状态，满足系统的 5 秒内 startForeground 要求。
+                    runCatching { startForegroundSafely() }
                     updateNotification(force = true)
                     return START_STICKY
                 }
@@ -242,6 +245,7 @@ class AdShieldVpnService : VpnService() {
 
     private fun shutdown() {
         if (!stopping.compareAndSet(false, true)) return
+        runCatching { AppGraph.stats.flushAsync() }
         runCatching { proxy?.stop() }
         proxy = null
         runCatching { adProxy?.stop() }
@@ -252,6 +256,22 @@ class AdShieldVpnService : VpnService() {
         VpnState.setError(null)
         runCatching { stopForeground(true) }
         runCatching { stopSelf() }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // “后台常驻”开启时，从最近任务划掉后把前台服务重新拉起；
+        // 关闭时保持系统默认行为，不再占用后台资源。
+        if (!stopping.get() && VpnState.running.value && AppGraph.settings.backgroundResident.value) {
+            val restart = Intent(this, AdShieldVpnService::class.java).setAction(ACTION_START)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(restart)
+                } else {
+                    startService(restart)
+                }
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onRevoke() {
@@ -267,6 +287,7 @@ class AdShieldVpnService : VpnService() {
         runCatching { tun?.close() }
         tun = null
         VpnState.setRunning(false)
+        runCatching { AppGraph.stats.flushAsync() }
         super.onDestroy()
     }
 

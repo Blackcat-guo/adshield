@@ -36,6 +36,7 @@ import com.jingping.adshield.AppGraph
 import com.jingping.adshield.data.BackupCodec
 import com.jingping.adshield.data.BackupPayload
 import com.jingping.adshield.data.BlockResponse
+import com.jingping.adshield.data.MemoryFormat
 import com.jingping.adshield.data.ThemeMode
 import com.jingping.adshield.data.UpstreamType
 import com.jingping.adshield.ui.AppUiState
@@ -111,7 +112,7 @@ fun SettingsScreen(
         item {
             LargeTitle(
                 title = "设置",
-                subtitle = "净屏 AdShield 1.6.0",
+                subtitle = "净屏 AdShield 1.7.0",
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
         }
@@ -450,6 +451,64 @@ fun SettingsScreen(
 
         item {
             Spacer(Modifier.height(18.dp))
+            IosCard(title = "性能与后台") {
+                IosRow(
+                    title = "本应用内存",
+                    subtitle = MemoryFormat.summary(state.memory) +
+                        if (state.memory.lowMemory) " · 系统内存紧张" else "",
+                    icon = IosIconType.SPEED,
+                    iconTint = if (state.memory.lowMemory) colors.warning else colors.primary,
+                    trailing = {
+                        IosBadge(
+                            text = when {
+                                state.memory.pssMb <= 0 -> "采样中"
+                                state.memory.lowMemory -> "偏高"
+                                else -> "正常"
+                            },
+                            color = if (state.memory.lowMemory) colors.warning else colors.success
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "后台常驻",
+                    subtitle = "从最近任务划掉后自动恢复防护；关闭可进一步省电",
+                    icon = IosIconType.SHIELD,
+                    iconTint = colors.success,
+                    trailing = {
+                        IosToggle(
+                            checked = state.backgroundResident,
+                            onCheckedChange = { viewModel.setBackgroundResident(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "省内存模式",
+                    subtitle = "内存紧张时自动压缩实时缓存与旧日志，拦截统计不受影响",
+                    icon = IosIconType.BATTERY,
+                    iconTint = colors.warning,
+                    trailing = {
+                        IosToggle(
+                            checked = state.memorySaver,
+                            onCheckedChange = { viewModel.setMemorySaver(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "立即释放内存",
+                    subtitle = "清理实时流量与旧日志缓存，可随时再采集",
+                    icon = IosIconType.REFRESH,
+                    iconTint = colors.primary,
+                    showChevron = true,
+                    onClick = { onShowMessage(viewModel.releaseMemoryNow()) }
+                )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
             IosCard(title = "数据") {
                 IosRow(
                     title = "导出规则给其他 VPN",
@@ -519,7 +578,7 @@ fun SettingsScreen(
             IosCard(title = "关于") {
                 IosRow(
                     title = "净屏 AdShield",
-                    subtitle = "版本 1.6.0 · 本地优先的广告拦截工具",
+                    subtitle = "版本 1.7.0 · 本地优先的广告拦截工具",
                     icon = IosIconType.SHIELD_CHECK,
                     iconTint = colors.success
                 )
@@ -551,7 +610,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(20.dp))
             CaptionText(
-                text = "净屏 AdShield · 1.6.0",
+                text = "净屏 AdShield · 1.7.0",
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))

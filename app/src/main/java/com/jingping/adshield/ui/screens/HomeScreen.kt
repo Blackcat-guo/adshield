@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jingping.adshield.data.BlockLog
+import com.jingping.adshield.data.MemoryFormat
 import com.jingping.adshield.ui.AppUiState
 import com.jingping.adshield.ui.AppViewModel
 import com.jingping.adshield.ui.HealthReport
@@ -239,6 +240,21 @@ fun HomeScreen(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textPrimary
+                    )
+                }
+            )
+            IosDivider()
+            IosRow(
+                title = "本应用内存",
+                subtitle = "堆 " + state.memory.heapUsedMb + "/" + state.memory.heapMaxMb +
+                    " MB · 系统可用 " + MemoryFormat.orDash(state.memory.systemAvailableMb),
+                icon = IosIconType.SPEED,
+                iconTint = if (state.memory.lowMemory) colors.warning else colors.success,
+                trailing = {
+                    Text(
+                        text = MemoryFormat.orDash(state.memory.pssMb),
+                        fontSize = 15.sp,
+                        color = colors.textSecondary
                     )
                 }
             )

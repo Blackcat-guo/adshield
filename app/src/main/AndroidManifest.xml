@@ -31,6 +31,7 @@
             android:name=".vpn.AdShieldVpnService"
             android:exported="false"
             android:foregroundServiceType="systemExempted"
+            android:stopWithTask="false"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
                 <action android:name="android.net.VpnService" />

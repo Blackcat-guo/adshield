@@ -21,6 +21,12 @@ class SettingsStore(context: Context) {
     private val _longPressIdentify = MutableStateFlow(prefs.getBoolean(KEY_LONG_PRESS, true))
     val longPressIdentify: StateFlow<Boolean> = _longPressIdentify.asStateFlow()
 
+    private val _backgroundResident = MutableStateFlow(prefs.getBoolean(KEY_BACKGROUND_RESIDENT, true))
+    val backgroundResident: StateFlow<Boolean> = _backgroundResident.asStateFlow()
+
+    private val _memorySaver = MutableStateFlow(prefs.getBoolean(KEY_MEMORY_SAVER, true))
+    val memorySaver: StateFlow<Boolean> = _memorySaver.asStateFlow()
+
     private val _filterMode = MutableStateFlow(
         runCatching { FilterMode.valueOf(prefs.getString(KEY_FILTER_MODE, FilterMode.SELECTED.name)!!) }
             .getOrDefault(FilterMode.SELECTED)
@@ -90,6 +96,16 @@ class SettingsStore(context: Context) {
     fun setLongPressIdentify(value: Boolean) {
         prefs.edit().putBoolean(KEY_LONG_PRESS, value).apply()
         _longPressIdentify.value = value
+    }
+
+    fun setBackgroundResident(value: Boolean) {
+        prefs.edit().putBoolean(KEY_BACKGROUND_RESIDENT, value).apply()
+        _backgroundResident.value = value
+    }
+
+    fun setMemorySaver(value: Boolean) {
+        prefs.edit().putBoolean(KEY_MEMORY_SAVER, value).apply()
+        _memorySaver.value = value
     }
 
     fun setFilterMode(value: FilterMode) {
@@ -192,6 +208,8 @@ class SettingsStore(context: Context) {
             autoUpdate = _autoUpdate.value,
             strongMode = _strongMode.value,
             compatMode = _compatMode.value,
+            backgroundResident = _backgroundResident.value,
+            memorySaver = _memorySaver.value,
             groups = groups
         )
     }
@@ -227,6 +245,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_AUTO_UPDATE, payload.autoUpdate)
             .putBoolean(KEY_STRONG_MODE, payload.strongMode)
             .putBoolean(KEY_COMPAT_MODE, payload.compatMode)
+            .putBoolean(KEY_BACKGROUND_RESIDENT, payload.backgroundResident)
+            .putBoolean(KEY_MEMORY_SAVER, payload.memorySaver)
         payload.groups.forEach { (id, enabled) ->
             if (id.isNotBlank()) editor.putBoolean("group_$id", enabled)
         }
@@ -248,7 +268,9 @@ class SettingsStore(context: Context) {
         _autoUpdate.value = payload.autoUpdate
         _strongMode.value = payload.strongMode
         _compatMode.value = payload.compatMode
-        return 16 + payload.groups.size
+        _backgroundResident.value = payload.backgroundResident
+        _memorySaver.value = payload.memorySaver
+        return 18 + payload.groups.size
     }
 
     companion object {
@@ -256,6 +278,8 @@ class SettingsStore(context: Context) {
         private const val KEY_SKIP = "skip_enabled"
         private const val KEY_LISTEN_GUARD = "listen_reward_guard"
         private const val KEY_LONG_PRESS = "long_press_identify"
+        private const val KEY_BACKGROUND_RESIDENT = "background_resident"
+        private const val KEY_MEMORY_SAVER = "memory_saver"
         private const val KEY_FILTER_MODE = "filter_mode"
         private const val KEY_SELECTED = "selected_packages"
         private const val KEY_CUSTOM_RULES = "custom_rules"
