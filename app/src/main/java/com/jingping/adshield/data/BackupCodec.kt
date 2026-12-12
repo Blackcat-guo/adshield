@@ -31,6 +31,7 @@ data class BackupPayload(
     @SerialName("compat_mode") val compatMode: Boolean = false,
     @SerialName("background_resident") val backgroundResident: Boolean = true,
     @SerialName("memory_saver") val memorySaver: Boolean = true,
+    @SerialName("app_source") val appSource: Boolean = true,
     @SerialName("groups") val groups: Map<String, Boolean> = emptyMap()
 ) {
     companion object {

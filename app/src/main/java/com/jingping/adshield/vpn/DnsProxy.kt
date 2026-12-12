@@ -113,7 +113,8 @@ class DnsProxy(
                 channel = TrafficChannel.DNS,
                 action = TrafficAction.BLOCKED,
                 rule = hit.rule?.groupId ?: "block",
-                latencyMs = elapsedMs(startedNs)
+                latencyMs = elapsedMs(startedNs),
+                app = null
             )
             return
         }
@@ -130,7 +131,8 @@ class DnsProxy(
                 channel = TrafficChannel.DNS,
                 action = TrafficAction.CACHED,
                 rule = null,
-                latencyMs = elapsedMs(startedNs)
+                latencyMs = elapsedMs(startedNs),
+                app = null
             )
             return
         }
@@ -145,7 +147,8 @@ class DnsProxy(
                 channel = TrafficChannel.DNS,
                 action = TrafficAction.ERROR,
                 rule = null,
-                latencyMs = elapsedMs(startedNs)
+                latencyMs = elapsedMs(startedNs),
+                app = null
             )
             return
         }
@@ -170,7 +173,8 @@ class DnsProxy(
             channel = TrafficChannel.DNS,
             action = TrafficAction.ALLOWED,
             rule = hit?.rule?.groupId,
-            latencyMs = elapsedMs(startedNs)
+            latencyMs = elapsedMs(startedNs),
+            app = null
         )
     }
 

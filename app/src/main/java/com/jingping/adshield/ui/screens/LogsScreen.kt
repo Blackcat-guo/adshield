@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -35,11 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jingping.adshield.data.BlockLog
 import com.jingping.adshield.data.MemoryFormat
+import com.jingping.adshield.core.AppRef
 import com.jingping.adshield.data.TrafficAction
 import com.jingping.adshield.data.TrafficChannel
 import com.jingping.adshield.data.TrafficEvent
 import com.jingping.adshield.ui.AppUiState
 import com.jingping.adshield.ui.AppViewModel
+import com.jingping.adshield.ui.components.AppIcon
 import com.jingping.adshield.ui.components.CaptionText
 import com.jingping.adshield.ui.components.IosBadge
 import com.jingping.adshield.ui.components.IosCard
@@ -78,6 +81,7 @@ fun LogsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
     var showClearTrafficConfirm by remember { mutableStateOf(false) }
+    var selectedApp by remember { mutableStateOf<AppRef?>(null) }
     val colors = IosTheme.colors
 
     val filteredLogs = when (filter) {
@@ -95,8 +99,30 @@ fun LogsScreen(
         val queryMatch = needle.isEmpty() ||
             event.host.contains(needle) ||
             (event.ip?.contains(needle) == true) ||
-            (event.rule?.contains(needle, ignoreCase = true) == true)
+            (event.rule?.contains(needle, ignoreCase = true) == true) ||
+            (event.app?.label?.contains(needle, ignoreCase = true) == true) ||
+            (event.app?.packageName?.contains(needle, ignoreCase = true) == true)
         actionMatch && queryMatch
+    }
+
+    val appGroups = remember(state.traffic.events, needle, state.appSource) {
+        if (!state.appSource) return@remember emptyList()
+        state.traffic.events
+            .mapNotNull { event -> event.app?.let { it to event } }
+            .filter { (app, _) ->
+                needle.isEmpty() ||
+                    app.label.contains(needle, ignoreCase = true) ||
+                    (app.packageName?.contains(needle, ignoreCase = true) == true)
+            }
+            .groupBy { (app, _) -> app.packageName ?: app.label }
+            .map { (_, pairs) ->
+                AppTrafficGroup(
+                    app = pairs.first().first,
+                    total = pairs.size,
+                    blocked = pairs.count { (_, event) -> event.action == TrafficAction.BLOCKED }
+                )
+            }
+            .sortedWith(compareByDescending<AppTrafficGroup> { it.blocked }.thenByDescending { it.total })
     }
 
     LazyColumn(
@@ -105,11 +131,15 @@ fun LogsScreen(
     ) {
         item {
             LargeTitle(
-                title = if (segment == 0) "实时" else "日志",
-                subtitle = if (segment == 0) {
-                    "经过 VPN 的请求实时显示 · 仅保存在内存"
-                } else {
-                    "共 " + state.logs.size + " 条记录 · 仅保存在本机"
+                title = when (segment) {
+                    0 -> "实时"
+                    1 -> "按应用"
+                    else -> "日志"
+                },
+                subtitle = when (segment) {
+                    0 -> "经过 VPN 的请求实时显示 · 仅保存在内存"
+                    1 -> "点击应用查看它的域名与命中规则"
+                    else -> "共 " + state.logs.size + " 条记录 · 仅保存在本机"
                 },
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
@@ -117,7 +147,7 @@ fun LogsScreen(
 
         item {
             IosSegmentedControl(
-                options = listOf("实时流量", "拦截记录"),
+                options = listOf("实时流量", "按应用", "拦截记录"),
                 selectedIndex = segment,
                 onSelect = { segment = it }
             )
@@ -198,6 +228,8 @@ fun LogsScreen(
                     if (index > 0) Spacer(Modifier.height(8.dp))
                     TrafficRow(
                         event = event,
+                        showApp = state.appSource,
+                        onOpenApp = { event.app?.let { selectedApp = it } },
                         onAllow = {
                             viewModel.setDomainAllowed(event.host, true)
                             onShowMessage("已放行 " + event.host)
@@ -207,6 +239,45 @@ fun LogsScreen(
                             onShowMessage("已拦截 " + event.host)
                         }
                     )
+                }
+            }
+        } else if (segment == 1) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                IosTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "搜索应用名称或包名",
+                    singleLine = true
+                )
+            }
+
+            item {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "按拦截数排序 · 数据来自实时列表，重启后重新统计",
+                    style = IosType.footnote,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                )
+            }
+
+            if (appGroups.isEmpty()) {
+                item {
+                    IosEmptyState(
+                        icon = IosIconType.APPS,
+                        title = "还没有来源应用",
+                        subtitle = "开启防护并产生流量后，这里会按应用汇总；只勾选一个应用时结果最准确"
+                    )
+                    CaptionText(
+                        text = "应用识别按 VPN 授权范围与域名特征推定，可能把共用域名归给其中一个应用。",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            } else {
+                items(appGroups, key = { it.key }) { group ->
+                    AppTrafficRow(group = group, onClick = { selectedApp = group.app })
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         } else {
@@ -343,6 +414,11 @@ fun LogsScreen(
             onDismiss = { showClearTrafficConfirm = false }
         )
     }
+
+    selectedApp?.let { app ->
+        val digest = remember(app, state.traffic.events) { viewModel.digestFor(app) }
+        AppRulesSheet(app = app, digest = digest, onDismiss = { selectedApp = null })
+    }
 }
 
 @Composable
@@ -456,6 +532,8 @@ private fun TrafficStatusCard(
 @Composable
 private fun TrafficRow(
     event: TrafficEvent,
+    showApp: Boolean = true,
+    onOpenApp: () -> Unit,
     onAllow: () -> Unit,
     onBlock: () -> Unit
 ) {
@@ -517,6 +595,29 @@ private fun TrafficRow(
                 Spacer(Modifier.width(6.dp))
                 IosBadge(text = label, color = tint)
             }
+            if (showApp) event.app?.let { app ->
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenApp)
+                        .padding(vertical = 1.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppIcon(packageName = app.packageName, size = 15.dp, corner = 4.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = app.label,
+                        fontSize = 10.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(text = "查看规则", fontSize = 10.sp, color = colors.primary)
+                }
+            }
             Spacer(Modifier.height(3.dp))
             Text(
                 text = buildString {
@@ -552,6 +653,64 @@ private fun TrafficRow(
             color = if (isBlocked) colors.success else colors.danger,
             onClick = if (isBlocked) onAllow else onBlock
         )
+    }
+}
+
+private data class AppTrafficGroup(
+    val app: AppRef,
+    val total: Int,
+    val blocked: Int
+) {
+    val key: String get() = app.packageName ?: app.label
+}
+
+@Composable
+private fun AppTrafficRow(group: AppTrafficGroup, onClick: () -> Unit) {
+    val colors = IosTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppIcon(packageName = group.app.packageName, size = 34.dp, corner = 9.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.app.label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = group.app.packageName ?: "无法确定包名",
+                fontSize = 10.sp,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = group.total.toString() + " 条",
+                fontSize = 12.sp,
+                color = colors.textSecondary
+            )
+            if (group.blocked > 0) {
+                Text(
+                    text = "拦截 " + group.blocked,
+                    fontSize = 10.sp,
+                    color = colors.danger
+                )
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        IosIcon(type = IosIconType.CHEVRON_RIGHT, tint = colors.textTertiary, iconSize = 14.dp)
     }
 }
 

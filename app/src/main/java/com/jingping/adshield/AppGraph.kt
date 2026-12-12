@@ -2,8 +2,13 @@ package com.jingping.adshield
 
 import android.content.ComponentCallbacks2
 import android.content.Context
+import com.jingping.adshield.core.AppAttribution
+import com.jingping.adshield.core.AppEntry
+import com.jingping.adshield.core.AppRef
+import com.jingping.adshield.data.FilterMode
 import com.jingping.adshield.data.MemoryMonitor
 import com.jingping.adshield.data.MemoryPressure
+import com.jingping.adshield.data.PackageCatalog
 import com.jingping.adshield.data.RuleRepository
 import com.jingping.adshield.data.SettingsStore
 import com.jingping.adshield.data.StatsStore
@@ -20,6 +25,8 @@ object AppGraph {
         private set
     lateinit var memory: MemoryMonitor
         private set
+    lateinit var packages: PackageCatalog
+        private set
 
     @Volatile
     private var initialized = false
@@ -31,7 +38,11 @@ object AppGraph {
             settings = SettingsStore(context.applicationContext)
             stats = StatsStore(context.applicationContext)
             rules = RuleRepository(context.applicationContext, settings)
-            traffic = TrafficStore()
+            packages = PackageCatalog(context.applicationContext)
+            traffic = TrafficStore(
+                attributor = { host -> resolveApp(host) },
+                attributionEnabled = { settings.appSource.value }
+            )
             memory = MemoryMonitor(
                 context = context.applicationContext,
                 saverEnabled = { settings.memorySaver.value },
@@ -39,6 +50,30 @@ object AppGraph {
             )
             initialized = true
         }
+        // 应用列表读取得慢，放到后台线程，不阻塞 VPN 启动。
+        Thread({ runCatching { packages.refresh() } }, "adshield-apps").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** 把域名映射到来源应用；拿不准时返回 null，界面显示“未知应用”。 */
+    fun resolveApp(host: String): AppRef? {
+        if (!initialized) return null
+        val installed = packages.entries()
+        if (installed.isEmpty()) return null
+        val scope = if (settings.filterMode.value == FilterMode.SELECTED) {
+            settings.selectedPackages.value
+        } else {
+            emptySet()
+        }
+        return AppAttribution.resolve(host, installed, scope)
+    }
+
+    /** 供界面做“该应用触达了哪些域名”的反查。 */
+    fun entriesFor(packages: Set<String>): List<AppEntry> {
+        val installed = this.packages.entries().associateBy { it.packageName }
+        return packages.map { pkg -> installed[pkg] ?: AppEntry(pkg, pkg) }
     }
 
     /**

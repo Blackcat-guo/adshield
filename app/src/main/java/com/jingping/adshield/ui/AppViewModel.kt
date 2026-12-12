@@ -13,6 +13,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jingping.adshield.AppGraph
 import com.jingping.adshield.core.AdAppClassifier
+import com.jingping.adshield.core.AppRef
+import com.jingping.adshield.core.AppRuleDigest
+import com.jingping.adshield.core.AppRules
 import com.jingping.adshield.core.AppSignal
 import com.jingping.adshield.core.ListeningRewardGuard
 import com.jingping.adshield.core.RuleGroup
@@ -84,6 +87,7 @@ data class AppUiState(
     val skipEnabled: Boolean = true,
     val listenRewardGuard: Boolean = true,
     val longPressIdentify: Boolean = true,
+    val appSource: Boolean = true,
     val filterMode: FilterMode = FilterMode.SELECTED,
     val selectedPackages: Set<String> = setOf("com.dragon.read"),
     val groups: List<RuleGroupUi> = emptyList(),
@@ -143,6 +147,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settings.skipEnabled.collect { v -> _state.update { it.copy(skipEnabled = v) } } }
         viewModelScope.launch { settings.listenRewardGuard.collect { v -> _state.update { it.copy(listenRewardGuard = v) } } }
         viewModelScope.launch { settings.longPressIdentify.collect { v -> _state.update { it.copy(longPressIdentify = v) } } }
+        viewModelScope.launch { settings.appSource.collect { v -> _state.update { it.copy(appSource = v) } } }
         viewModelScope.launch { settings.filterMode.collect { v -> _state.update { it.copy(filterMode = v) } } }
         viewModelScope.launch { settings.selectedPackages.collect { v -> _state.update { it.copy(selectedPackages = v) } } }
         viewModelScope.launch { settings.customRules.collect { v -> _state.update { it.copy(customRules = v) } } }
@@ -219,6 +224,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings.setLongPressIdentify(value)
     }
 
+    fun setAppSource(value: Boolean) {
+        settings.setAppSource(value)
+    }
+
     fun setBackgroundResident(value: Boolean) {
         settings.setBackgroundResident(value)
     }
@@ -226,6 +235,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setMemorySaver(value: Boolean) {
         settings.setMemorySaver(value)
     }
+
+    /**
+     * 汇总某个应用在实时列表里出现过的域名与命中规则。
+     *
+     * 只在用户点开详情时计算，避免实时列表刷新时反复匹配规则。
+     */
+    fun digestFor(app: AppRef): AppRuleDigest = AppRules.digest(
+        app = app,
+        events = _state.value.traffic.events,
+        customRules = settings.customRules.value,
+        whitelist = settings.whitelist.value
+    )
 
     /** 立即释放可回收缓存并重新采样，返回一句可直接展示的反馈。 */
     fun releaseMemoryNow(): String {

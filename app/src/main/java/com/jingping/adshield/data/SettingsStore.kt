@@ -27,6 +27,9 @@ class SettingsStore(context: Context) {
     private val _memorySaver = MutableStateFlow(prefs.getBoolean(KEY_MEMORY_SAVER, true))
     val memorySaver: StateFlow<Boolean> = _memorySaver.asStateFlow()
 
+    private val _appSource = MutableStateFlow(prefs.getBoolean(KEY_APP_SOURCE, true))
+    val appSource: StateFlow<Boolean> = _appSource.asStateFlow()
+
     private val _filterMode = MutableStateFlow(
         runCatching { FilterMode.valueOf(prefs.getString(KEY_FILTER_MODE, FilterMode.SELECTED.name)!!) }
             .getOrDefault(FilterMode.SELECTED)
@@ -106,6 +109,11 @@ class SettingsStore(context: Context) {
     fun setMemorySaver(value: Boolean) {
         prefs.edit().putBoolean(KEY_MEMORY_SAVER, value).apply()
         _memorySaver.value = value
+    }
+
+    fun setAppSource(value: Boolean) {
+        prefs.edit().putBoolean(KEY_APP_SOURCE, value).apply()
+        _appSource.value = value
     }
 
     fun setFilterMode(value: FilterMode) {
@@ -210,6 +218,7 @@ class SettingsStore(context: Context) {
             compatMode = _compatMode.value,
             backgroundResident = _backgroundResident.value,
             memorySaver = _memorySaver.value,
+            appSource = _appSource.value,
             groups = groups
         )
     }
@@ -247,6 +256,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_COMPAT_MODE, payload.compatMode)
             .putBoolean(KEY_BACKGROUND_RESIDENT, payload.backgroundResident)
             .putBoolean(KEY_MEMORY_SAVER, payload.memorySaver)
+            .putBoolean(KEY_APP_SOURCE, payload.appSource)
         payload.groups.forEach { (id, enabled) ->
             if (id.isNotBlank()) editor.putBoolean("group_$id", enabled)
         }
@@ -270,7 +280,8 @@ class SettingsStore(context: Context) {
         _compatMode.value = payload.compatMode
         _backgroundResident.value = payload.backgroundResident
         _memorySaver.value = payload.memorySaver
-        return 18 + payload.groups.size
+        _appSource.value = payload.appSource
+        return 19 + payload.groups.size
     }
 
     companion object {
@@ -280,6 +291,7 @@ class SettingsStore(context: Context) {
         private const val KEY_LONG_PRESS = "long_press_identify"
         private const val KEY_BACKGROUND_RESIDENT = "background_resident"
         private const val KEY_MEMORY_SAVER = "memory_saver"
+        private const val KEY_APP_SOURCE = "app_source"
         private const val KEY_FILTER_MODE = "filter_mode"
         private const val KEY_SELECTED = "selected_packages"
         private const val KEY_CUSTOM_RULES = "custom_rules"

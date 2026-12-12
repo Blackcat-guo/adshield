@@ -246,7 +246,8 @@ class AdProxy(
             channel = channel,
             action = action,
             rule = rule,
-            latencyMs = (System.nanoTime() - startedNs) / 1_000_000L
+            latencyMs = (System.nanoTime() - startedNs) / 1_000_000L,
+            app = null
         )
     }
 

@@ -11,7 +11,7 @@ class TrafficStoreTest {
     private fun store(capacity: Int = 3) = TrafficStore(capacity = capacity, clock = { now })
 
     private fun TrafficStore.add(host: String, action: TrafficAction = TrafficAction.ALLOWED) {
-        record(host, null, 53, TrafficChannel.DNS, action, null, 1L)
+        record(host, null, 53, TrafficChannel.DNS, action, null, 1L, null)
     }
 
     @Test
@@ -98,7 +98,7 @@ class TrafficStoreTest {
     @Test
     fun blankEventIsIgnored() {
         val store = store()
-        store.record("   ", null, 53, TrafficChannel.DNS, TrafficAction.ALLOWED, null, 0L)
+        store.record("   ", null, 53, TrafficChannel.DNS, TrafficAction.ALLOWED, null, 0L, null)
         store.flush()
         assertEquals(0, store.snapshot.value.total)
     }

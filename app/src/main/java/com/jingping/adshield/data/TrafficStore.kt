@@ -1,5 +1,6 @@
 package com.jingping.adshield.data
 
+import com.jingping.adshield.core.AppRef
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,7 +20,9 @@ data class TrafficEvent(
     val channel: TrafficChannel = TrafficChannel.DNS,
     val action: TrafficAction = TrafficAction.ALLOWED,
     val rule: String? = null,
-    val latencyMs: Long = 0L
+    val latencyMs: Long = 0L,
+    /** 来源应用；无法判定时为 null。 */
+    val app: AppRef? = null
 )
 
 data class TrafficSnapshot(
@@ -42,11 +45,12 @@ fun interface TrafficSink {
         channel: TrafficChannel,
         action: TrafficAction,
         rule: String?,
-        latencyMs: Long
+        latencyMs: Long,
+        app: AppRef?
     )
 
     companion object {
-        val NONE = TrafficSink { _, _, _, _, _, _, _ -> }
+        val NONE = TrafficSink { _, _, _, _, _, _, _, _ -> }
     }
 }
 
@@ -57,7 +61,11 @@ fun interface TrafficSink {
 class TrafficStore(
     private val capacity: Int = 400,
     private val publishIntervalMs: Long = 250L,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** 域名 -> 来源应用；传 null 表示不做归属判定。 */
+    private val attributor: ((String) -> AppRef?)? = null,
+    /** 界面上“显示来源应用”开关关闭时不再计算，省掉每次请求的推断开销。 */
+    private val attributionEnabled: () -> Boolean = { true }
 ) : TrafficSink {
 
     private val lock = Any()
@@ -82,11 +90,13 @@ class TrafficStore(
         channel: TrafficChannel,
         action: TrafficAction,
         rule: String?,
-        latencyMs: Long
+        latencyMs: Long,
+        app: AppRef?
     ) {
         val normalized = normalizeHost(host)
         if (normalized.isEmpty() && ip.isNullOrEmpty()) return
         val now = clock()
+        val resolvedApp = app ?: resolveApp(normalized)
         synchronized(lock) {
             sequence += 1
             events.addFirst(
@@ -99,7 +109,8 @@ class TrafficStore(
                     channel = channel,
                     action = action,
                     rule = rule,
-                    latencyMs = latencyMs.coerceAtLeast(0L)
+                    latencyMs = latencyMs.coerceAtLeast(0L),
+                    app = resolvedApp
                 )
             )
             while (events.size > capacity) events.removeLast()
@@ -115,6 +126,12 @@ class TrafficStore(
                 publishLocked(now)
             }
         }
+    }
+
+    private fun resolveApp(host: String): AppRef? {
+        val resolver = attributor ?: return null
+        if (host.isEmpty() || !attributionEnabled()) return null
+        return runCatching { resolver(host) }.getOrNull()
     }
 
     /** 立即发布未刷新的计数，供界面切换、暂停或测试使用。 */

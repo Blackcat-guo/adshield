@@ -112,7 +112,7 @@ fun SettingsScreen(
         item {
             LargeTitle(
                 title = "设置",
-                subtitle = "净屏 AdShield 1.7.1",
+                subtitle = "净屏 AdShield 1.8.0",
                 modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 14.dp)
             )
         }
@@ -217,10 +217,23 @@ fun SettingsScreen(
                 )
                 IosDivider()
                 IosRow(
+                    title = "显示来源应用",
+                    subtitle = "实时流量里显示请求所属的应用与图标；按 VPN 授权范围和域名特征推定",
+                    icon = IosIconType.APPS,
+                    iconTint = colors.success,
+                    trailing = {
+                        IosToggle(
+                            checked = state.appSource,
+                            onCheckedChange = { viewModel.setAppSource(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
                     title = "实时流量",
                     subtitle = "实时页最多保留 400 条，只保存在内存，不写磁盘、不上传",
                     icon = IosIconType.SPEED,
-                    iconTint = colors.success
+                    iconTint = colors.primary
                 )
             }
         }
@@ -578,7 +591,7 @@ fun SettingsScreen(
             IosCard(title = "关于") {
                 IosRow(
                     title = "净屏 AdShield",
-                    subtitle = "版本 1.7.1 · 本地优先的广告拦截工具",
+                    subtitle = "版本 1.8.0 · 本地优先的广告拦截工具",
                     icon = IosIconType.SHIELD_CHECK,
                     iconTint = colors.success
                 )
@@ -610,7 +623,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(20.dp))
             CaptionText(
-                text = "净屏 AdShield · 1.7.1",
+                text = "净屏 AdShield · 1.8.0",
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(8.dp))
