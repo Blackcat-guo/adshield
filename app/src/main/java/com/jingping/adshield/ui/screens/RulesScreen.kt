@@ -1,6 +1,9 @@
 package com.jingping.adshield.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,27 +11,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jingping.adshield.core.AppRef
+import com.jingping.adshield.core.DomainSort
+import com.jingping.adshield.core.DomainUsage
+import com.jingping.adshield.core.RuleStats
 import com.jingping.adshield.ui.AppUiState
 import com.jingping.adshield.ui.AppViewModel
 import com.jingping.adshield.ui.HealthReport
+import com.jingping.adshield.ui.components.AppIcon
 import com.jingping.adshield.ui.components.CaptionText
+import com.jingping.adshield.ui.components.IosBadge
 import com.jingping.adshield.ui.components.IosButton
 import com.jingping.adshield.ui.components.IosCard
 import com.jingping.adshield.ui.components.IosDivider
@@ -91,7 +106,7 @@ fun RulesScreen(
         )
 
         IosSegmentedControl(
-            options = listOf("内置规则", "自定义", "白名单", "域名"),
+            options = listOf("内置规则", "自定义", "白名单", "域名", "按应用"),
             selectedIndex = tab,
             onSelect = { tab = it }
         )
@@ -121,11 +136,19 @@ fun RulesScreen(
                 onShowMessage = onShowMessage
             )
 
-            else -> DomainSection(
+            3 -> DomainSection(
                 state = state,
                 viewModel = viewModel,
                 onShowMessage = onShowMessage
             )
+
+            4 -> AppUsageSection(
+                state = state,
+                viewModel = viewModel,
+                onShowMessage = onShowMessage
+            )
+
+            else -> {}
         }
 
         Spacer(Modifier.height(24.dp))
@@ -403,7 +426,17 @@ private fun DomainSection(
     var testInput by rememberSaveable { mutableStateOf("") }
     var testOutput by rememberSaveable { mutableStateOf("") }
     var testBlocked by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var sortMode by rememberSaveable { mutableIntStateOf(DomainSort.USAGE.ordinal) }
+    var groupMode by rememberSaveable { mutableIntStateOf(0) }
+    var selectedApp by remember { mutableStateOf<AppRef?>(null) }
     val entries = viewModel.domainEntries()
+    val usages = state.ruleUsages
+
+    val sortedUsages = remember(usages, sortMode) {
+        RuleStats.sort(usages, DomainSort.values()[sortMode])
+    }
+    val appGroups = remember(usages) { RuleStats.groupByApp(usages) }
+    val categoryGroups = state.appCategories
 
     Column {
         IosCard(title = "添加域名或 IP") {
@@ -503,6 +536,112 @@ private fun DomainSection(
 
         Spacer(Modifier.height(18.dp))
 
+        IosCard(title = "域名使用排序") {
+            Column(modifier = Modifier.padding(16.dp)) {
+                CaptionText(text = "按使用次数从高到低排序，可切换按应用、按应用类分组查看。")
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UsageChip(
+                        text = "按使用次数",
+                        selected = sortMode == DomainSort.USAGE.ordinal,
+                        onClick = { sortMode = DomainSort.USAGE.ordinal }
+                    )
+                    UsageChip(
+                        text = "最近使用",
+                        selected = sortMode == DomainSort.LAST_SEEN.ordinal,
+                        onClick = { sortMode = DomainSort.LAST_SEEN.ordinal }
+                    )
+                    UsageChip(
+                        text = "按域名",
+                        selected = sortMode == DomainSort.NAME.ordinal,
+                        onClick = { sortMode = DomainSort.NAME.ordinal }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UsageChip(
+                        text = "全部",
+                        selected = groupMode == 0,
+                        onClick = { groupMode = 0 }
+                    )
+                    UsageChip(
+                        text = "按应用",
+                        selected = groupMode == 1,
+                        onClick = { groupMode = 1 }
+                    )
+                    UsageChip(
+                        text = "按应用类",
+                        selected = groupMode == 2,
+                        onClick = { groupMode = 2 }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                when (groupMode) {
+                    0 -> {
+                        if (sortedUsages.isEmpty()) {
+                            IosEmptyState(
+                                icon = IosIconType.GLOBE,
+                                title = "暂无使用记录",
+                                subtitle = "开启防护并打开应用后，这里会按使用次数统计域名"
+                            )
+                        } else {
+                            sortedUsages.forEachIndexed { index, usage ->
+                                if (index > 0) IosDivider()
+                                UsageDomainRow(usage) { selectedApp = usage.app }
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        if (appGroups.isEmpty()) {
+                            IosEmptyState(
+                                icon = IosIconType.APPS,
+                                title = "暂无来源应用",
+                                subtitle = "开启“显示来源应用”后，域名会按所属应用分组"
+                            )
+                        } else {
+                            appGroups.forEach { (app, items) ->
+                                UsageGroupHeader(
+                                    title = app?.label ?: RuleStats.UNKNOWN_APP_LABEL,
+                                    subtitle = (app?.packageName ?: "无归属") + " · " + items.size + " 个域名"
+                                )
+                                items.forEachIndexed { index, usage ->
+                                    if (index > 0) IosDivider()
+                                    UsageDomainRow(usage) { selectedApp = usage.app }
+                                }
+                                IosDivider()
+                            }
+                        }
+                    }
+
+                    else -> {
+                        if (categoryGroups.isEmpty()) {
+                            IosEmptyState(
+                                icon = IosIconType.APPS,
+                                title = "暂无应用分类",
+                                subtitle = "域名按来源应用归类后，会按应用类分组显示"
+                            )
+                        } else {
+                            categoryGroups.forEach { (category, items) ->
+                                UsageGroupHeader(
+                                    title = category,
+                                    subtitle = items.size.toString() + " 个域名 · " + items.sumOf { it.count } + " 次"
+                                )
+                                items.forEachIndexed { index, usage ->
+                                    if (index > 0) IosDivider()
+                                    UsageDomainRow(usage) { selectedApp = usage.app }
+                                }
+                                IosDivider()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
         IosCard(title = "识别到的域名 / IP") {
             if (entries.isEmpty()) {
                 IosEmptyState(
@@ -547,6 +686,234 @@ private fun DomainSection(
         CaptionText(
             text = "拦截日志、自定义规则和白名单中的域名/ IP 会汇总在这里；开关控制拦截或放行。",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+
+    selectedApp?.let { app ->
+        AppRulesSheet(
+            app = app,
+            digest = viewModel.digestFor(app),
+            onDismiss = { selectedApp = null }
+        )
+    }
+}
+
+/** 使用排序/分组的筛选 chip。 */
+@Composable
+private fun UsageChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = IosTheme.colors
+    val selectedColor = if (colors.isDark) Color(0xFF636366) else Color.White
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) selectedColor else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) colors.textPrimary else colors.textSecondary
+        )
+    }
+}
+
+/** 分组标题：应用名或应用类名加统计。 */
+@Composable
+private fun UsageGroupHeader(title: String, subtitle: String) {
+    val colors = IosTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.width(8.dp))
+        IosBadge(text = subtitle, color = colors.primary)
+    }
+}
+
+/** 单条域名使用记录：域名、次数、来源应用与拦截状态。 */
+@Composable
+private fun UsageDomainRow(
+    usage: DomainUsage,
+    onOpenApp: () -> Unit
+) {
+    val colors = IosTheme.colors
+    val app = usage.app
+    IosRow(
+        title = usage.domain,
+        subtitle = usage.source + " · " + usage.count + " 次 · " +
+            (if (usage.blocked) "已拦截" else "已放行"),
+        icon = IosIconType.GLOBE,
+        iconTint = if (usage.blocked) colors.danger else colors.success,
+        showChevron = app != null,
+        onClick = if (app != null) onOpenApp else null,
+        trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (app != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(packageName = app.packageName, size = 18.dp, corner = 4.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = app.label,
+                            fontSize = 11.sp,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                }
+                IosBadge(
+                    text = if (usage.blocked) "拦截" else "放行",
+                    color = if (usage.blocked) colors.danger else colors.success
+                )
+            }
+        }
+    )
+}
+
+/** “按应用”页：来源应用使用概览、按应用列表与按应用类分组。 */
+@Composable
+private fun AppUsageSection(
+    state: AppUiState,
+    viewModel: AppViewModel,
+    onShowMessage: (String) -> Unit
+) {
+    val colors = IosTheme.colors
+    var selectedApp by remember { mutableStateOf<AppRef?>(null) }
+    val appStats = state.appStats
+    val categoryGroups = state.appCategories
+    val totalUses = appStats.sumOf { it.totalCount }
+    val totalBlocked = appStats.sumOf { it.blockedCount }
+
+    Column {
+        IosCard(title = "使用概览") {
+            Column(modifier = Modifier.padding(16.dp)) {
+                if (appStats.isEmpty()) {
+                    IosEmptyState(
+                        icon = IosIconType.APPS,
+                        title = "暂无来源应用数据",
+                        subtitle = "开启防护并打开应用后，这里会按应用统计使用情况"
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = appStats.size.toString(),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary
+                            )
+                            CaptionText(text = "个来源应用")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = totalUses.toString(),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary
+                            )
+                            CaptionText(text = "次使用")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = totalBlocked.toString(),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.danger
+                            )
+                            CaptionText(text = "次拦截")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    CaptionText(text = "来源应用由域名特征推定，仅用于统计与规则定位，不代表精确归属。")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        IosCard(title = "按应用显示") {
+            if (appStats.isEmpty()) {
+                IosEmptyState(
+                    icon = IosIconType.APPS,
+                    title = "暂无应用统计",
+                    subtitle = "开启防护后，这里会按应用列出使用与拦截情况"
+                )
+            } else {
+                appStats.forEachIndexed { index, stat ->
+                    if (index > 0) IosDivider()
+                    IosRow(
+                        title = stat.app.label,
+                        subtitle = (stat.app.packageName ?: "") + " · " +
+                            RuleStats.categoryLabel(stat.category) + " · " +
+                            stat.domainCount + " 个域名 · " + stat.totalCount + " 次",
+                        icon = IosIconType.APPS,
+                        iconTint = colors.primary,
+                        showChevron = true,
+                        onClick = { selectedApp = stat.app },
+                        trailing = {
+                            Column(horizontalAlignment = Alignment.End) {
+                                IosBadge(
+                                    text = stat.blockedCount.toString() + " 拦截",
+                                    color = if (stat.blockedCount > 0) colors.danger else colors.success
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        IosCard(title = "按应用类显示") {
+            if (categoryGroups.isEmpty()) {
+                IosEmptyState(
+                    icon = IosIconType.APPS,
+                    title = "暂无应用分类",
+                    subtitle = "域名按来源应用归类后，会按应用类分组显示"
+                )
+            } else {
+                categoryGroups.forEachIndexed { index, group ->
+                    if (index > 0) IosDivider()
+                    UsageGroupHeader(
+                        title = group.first,
+                        subtitle = group.second.size.toString() + " 个域名 · " +
+                            group.second.sumOf { it.count } + " 次"
+                    )
+                    group.second.forEachIndexed { itemIndex, usage ->
+                        if (itemIndex > 0) IosDivider()
+                        UsageDomainRow(usage) { selectedApp = usage.app }
+                    }
+                    IosDivider()
+                }
+            }
+        }
+
+        CaptionText(
+            text = "点击应用可查看它触达的域名与相关规则；未识别到来源应用的域名归入“未知应用”。",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
+    }
+
+    selectedApp?.let { app ->
+        AppRulesSheet(
+            app = app,
+            digest = viewModel.digestFor(app),
+            onDismiss = { selectedApp = null }
         )
     }
 }

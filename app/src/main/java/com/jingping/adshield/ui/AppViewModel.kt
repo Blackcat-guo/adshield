@@ -13,12 +13,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.jingping.adshield.AppGraph
 import com.jingping.adshield.core.AdAppClassifier
+import com.jingping.adshield.core.AppCategory
+import com.jingping.adshield.core.AppOrigin
 import com.jingping.adshield.core.AppRef
 import com.jingping.adshield.core.AppRuleDigest
 import com.jingping.adshield.core.AppRules
 import com.jingping.adshield.core.AppSignal
+import com.jingping.adshield.core.AppUsageStat
+import com.jingping.adshield.core.DomainUsage
 import com.jingping.adshield.core.ListeningRewardGuard
 import com.jingping.adshield.core.RuleGroup
+import com.jingping.adshield.core.RuleStats
 import com.jingping.adshield.core.SkipMatcher
 import com.jingping.adshield.core.UiNodeSnapshot
 import com.jingping.adshield.data.BackupCodec
@@ -31,6 +36,7 @@ import com.jingping.adshield.data.MemorySnapshot
 import com.jingping.adshield.data.RuleRepository
 import com.jingping.adshield.data.StatsStore
 import com.jingping.adshield.data.ThemeMode
+import com.jingping.adshield.data.TrafficAction
 import com.jingping.adshield.data.TrafficSnapshot
 import com.jingping.adshield.data.UpstreamType
 import com.jingping.adshield.util.DiagnosticsExporter
@@ -111,6 +117,9 @@ data class AppUiState(
     val totalSkipped: Int = 0,
     val logs: List<BlockLog> = emptyList(),
     val topDomains: List<Pair<String, Int>> = emptyList(),
+    val ruleUsages: List<DomainUsage> = emptyList(),
+    val appStats: List<AppUsageStat> = emptyList(),
+    val appCategories: List<Pair<String, List<DomainUsage>>> = emptyList(),
     val traffic: TrafficSnapshot = TrafficSnapshot(),
     val accessibilityEnabled: Boolean = false,
     val installedApps: List<InstalledApp> = emptyList(),
@@ -182,11 +191,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val counts = logs.filter { it.kind == "BLOCK" }.groupingBy { it.title }.eachCount()
                 val top = counts.entries.sortedByDescending { it.value }.take(5).map { (domain, count) -> domain to count }
                 _state.update { it.copy(logs = logs, topDomains = top) }
+                refreshUsageStats()
             }
         }
         viewModelScope.launch {
             AppGraph.traffic.snapshot.collect { snapshot ->
                 _state.update { it.copy(traffic = snapshot) }
+                refreshUsageStats()
             }
         }
         viewModelScope.launch {
@@ -208,6 +219,78 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val total = repository.engine.value.ruleCount
         _state.update { it.copy(groups = groups, ruleTotal = total) }
+    }
+
+    /**
+     * 汇总规则使用情况：把实时流量与拦截日志聚合成带归属应用的 [DomainUsage]，
+     * 再派生出按应用、按应用类的统计，供规则页排序与分组展示。
+     *
+     * 只做只读聚合，不修改任何规则；拦截日志补足实时窗口之外的命中。
+     */
+    fun refreshUsageStats() {
+        val usages = buildUsages()
+        val byPackage = _state.value.installedApps.associate { app ->
+            app.packageName to runCatching { AppCategory.valueOf(app.category) }
+                .getOrDefault(AppCategory.UNKNOWN)
+        }
+        _state.update {
+            it.copy(
+                ruleUsages = usages,
+                appStats = RuleStats.apps(usages) { pkg -> byPackage[pkg] ?: AppCategory.UNKNOWN },
+                appCategories = RuleStats.groupByCategory(usages) { pkg ->
+                    RuleStats.categoryLabel(byPackage[pkg] ?: AppCategory.UNKNOWN)
+                }
+            )
+        }
+    }
+
+    private fun buildUsages(): List<DomainUsage> {
+        val acc = LinkedHashMap<String, UsageAccumulator>()
+
+        // 实时流量：带来源应用归属，能反映当前实际使用的域名。
+        _state.value.traffic.events.forEach { event ->
+            val key = event.host.lowercase()
+            if (key.isBlank()) return@forEach
+            val entry = acc.getOrPut(key) { UsageAccumulator(domain = event.host) }
+            entry.count += 1
+            if (event.action == TrafficAction.BLOCKED) entry.blockedCount += 1 else entry.allowedCount += 1
+            if (event.time > entry.lastSeen) entry.lastSeen = event.time
+            entry.app = entry.app ?: event.app
+            entry.source = "实时流量"
+        }
+
+        // 拦截日志：补足实时列表已清空的域名，便于回看使用情况。
+        _state.value.logs.filter { it.kind == "BLOCK" }.forEach { log ->
+            val key = log.title.lowercase()
+            if (key.isBlank()) return@forEach
+            val entry = acc.getOrPut(key) { UsageAccumulator(domain = log.title) }
+            entry.count += 1
+            entry.blockedCount += 1
+            if (log.time > entry.lastSeen) entry.lastSeen = log.time
+            if (entry.app == null) entry.source = "拦截记录"
+        }
+
+        return acc.values.map { it.toUsage() }
+    }
+
+    private class UsageAccumulator(domain: String) {
+        val domain: String = domain
+        var count: Int = 0
+        var blockedCount: Int = 0
+        var allowedCount: Int = 0
+        var source: String = "拦截记录"
+        var lastSeen: Long = 0L
+        var app: AppRef? = null
+
+        fun toUsage(): DomainUsage = DomainUsage(
+            domain = domain,
+            count = count,
+            blockedCount = blockedCount,
+            allowedCount = allowedCount,
+            source = source,
+            lastSeen = lastSeen,
+            app = app
+        )
     }
 
     fun setSkipEnabled(value: Boolean) {
