@@ -32,6 +32,12 @@ data class BackupPayload(
     @SerialName("background_resident") val backgroundResident: Boolean = true,
     @SerialName("memory_saver") val memorySaver: Boolean = true,
     @SerialName("app_source") val appSource: Boolean = true,
+    @SerialName("block_master") val blockMaster: Boolean = true,
+    @SerialName("allow_master") val allowMaster: Boolean = true,
+    @SerialName("custom_rules_enabled") val customRulesEnabled: Boolean = true,
+    @SerialName("whitelist_enabled") val whitelistEnabled: Boolean = true,
+    @SerialName("rate_limit_per_second") val rateLimitPerSecond: Int = 0,
+    @SerialName("rate_limit_per_minute") val rateLimitPerMinute: Int = 0,
     @SerialName("groups") val groups: Map<String, Boolean> = emptyMap()
 ) {
     companion object {

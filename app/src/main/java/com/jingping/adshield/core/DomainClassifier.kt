@@ -610,12 +610,34 @@ object DomainClassifier {
     /** 归一化域名：去空白、去尾部点、转小写。 */
     fun normalize(host: String): String = host.trim().trimEnd('.').lowercase(Locale.ROOT)
 
+    /** 域名分类结果缓存：同一域名在流量里会反复出现，避免每次重扫全量词表。 */
+    private val classifyCache = java.util.concurrent.ConcurrentHashMap<String, DomainClass>()
+
+    /** 分类缓存上限，超出时整体清空，避免长期运行后缓存无界增长。 */
+    private const val CLASSIFY_CACHE_MAX = 4000
+
+    /** 清空分类缓存（词表变更或测试需要时调用）。 */
+    fun clearClassifyCache() = classifyCache.clear()
+
+    /** 当前分类缓存条目数，供设置页展示加速效果。 */
+    val cacheSize: Int get() = classifyCache.size
+
     /**
      * 对域名做业务分类。没有命中任何特征时返回 [DomainClass.OTHER]。
      * 采用“最长命中分词”优先：具体特征覆盖通用特征，减少误归类。
+     * 结果按归一化域名缓存，同一域名只计算一次。
      */
     fun classify(host: String): DomainClass {
         val normalized = normalize(host)
+        if (normalized.isEmpty()) return DomainClass.OTHER
+        classifyCache[normalized]?.let { return it }
+        val result = classifyLocked(normalized)
+        if (classifyCache.size >= CLASSIFY_CACHE_MAX) classifyCache.clear()
+        classifyCache[normalized] = result
+        return result
+    }
+
+    private fun classifyLocked(normalized: String): DomainClass {
         if (normalized.isEmpty()) return DomainClass.OTHER
 
         // 1. 词表子串命中，最长优先：越具体的品牌特征越可信。

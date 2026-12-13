@@ -3,6 +3,7 @@ package com.jingping.adshield.data
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import com.jingping.adshield.core.HourBucketSeries
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,9 @@ class StatsStore(context: Context) {
     private val _logs = MutableStateFlow<List<BlockLog>>(emptyList())
     val logs: StateFlow<List<BlockLog>> = _logs.asStateFlow()
 
+    /** 最近 24 小时每小时的拦截量，供图表展示。 */
+    private val hourlyBlocked = HourBucketSeries(24)
+
     private val logLock = Any()
     private val workerThread = HandlerThread("adshield-stats").apply { start() }
     private val worker = Handler(workerThread.looper)
@@ -57,6 +61,7 @@ class StatsStore(context: Context) {
             val total = _totalBlocked.value + 1
             _todayBlocked.value = today
             _totalBlocked.value = total
+            hourlyBlocked.record()
             appendLog(BlockLog(System.currentTimeMillis(), "BLOCK", host, ruleId))
         }
     }
@@ -75,6 +80,9 @@ class StatsStore(context: Context) {
         }
     }
 
+    /** 最近 [hours] 小时每小时的拦截量，按时间升序；不足补 0。 */
+    fun hourlyBlocked(hours: Int = 12): List<Int> = hourlyBlocked.series(hours)
+
     fun clearLogs() {
         synchronized(logLock) {
             worker.removeCallbacks(persistRunnable)
@@ -89,6 +97,7 @@ class StatsStore(context: Context) {
             _todayBlocked.value = 0
             _totalBlocked.value = 0
             _totalSkipped.value = 0
+            hourlyBlocked.reset()
             runCatching {
                 prefs.edit()
                     .putInt(todayKey(), 0)

@@ -17,6 +17,7 @@ import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
+import com.jingping.adshield.core.RequestRateLimiter
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -31,7 +32,8 @@ class AdProxy(
     private val protect: (Socket) -> Boolean,
     private val onBlocked: (host: String, ruleId: String) -> Unit,
     private val upstreamProvider: () -> UpstreamProxy? = { null },
-    private val traffic: TrafficSink = TrafficSink.NONE
+    private val traffic: TrafficSink = TrafficSink.NONE,
+    private val rateLimit: () -> RequestRateLimiter? = { null }
 ) {
     private val running = AtomicBoolean(false)
     private var server: ServerSocket? = null
@@ -104,6 +106,12 @@ class AdProxy(
 
         val startedNs = System.nanoTime()
         val channel = if (request.method == "CONNECT") TrafficChannel.HTTPS else TrafficChannel.HTTP
+        val limiter = rateLimit()
+        if (limiter != null && !limiter.tryAcquire()) {
+            recordTraffic(request, channel, TrafficAction.RATE_LIMITED, "rate_limit", startedNs)
+            writeForbidden(clientOut)
+            return
+        }
         val hit = matcher().match(request.host)
         if (hit != null && hit.blocked) {
             onBlocked(request.host, hit.rule?.groupId ?: "proxy")

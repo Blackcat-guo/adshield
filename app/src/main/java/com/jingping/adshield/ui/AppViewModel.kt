@@ -99,8 +99,16 @@ data class AppUiState(
     val filterMode: FilterMode = FilterMode.SELECTED,
     val selectedPackages: Set<String> = setOf("com.dragon.read"),
     val groups: List<RuleGroupUi> = emptyList(),
+    val blockMaster: Boolean = true,
+    val allowMaster: Boolean = true,
+    val customRulesEnabled: Boolean = true,
+    val whitelistEnabled: Boolean = true,
+    val rateLimitPerSecond: Int = 0,
+    val rateLimitPerMinute: Int = 0,
     val customRules: String = "",
+    val customDomains: List<String> = emptyList(),
     val whitelist: String = "",
+    val whitelistDomains: List<String> = emptyList(),
     val dnsUpstream: String = "223.5.5.5",
     val blockResponse: BlockResponse = BlockResponse.NXDOMAIN,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -124,6 +132,10 @@ data class AppUiState(
     val appCategories: List<Pair<String, List<DomainUsage>>> = emptyList(),
     val domainClasses: List<Pair<String, List<DomainUsage>>> = emptyList(),
     val traffic: TrafficSnapshot = TrafficSnapshot(),
+    val hourlyTraffic: List<Int> = emptyList(),
+    val hourlyBlocked: List<Int> = emptyList(),
+    /** 识别加速缓存规模，设置页用来展示“同一域名只算一次”的效果。 */
+    val cacheStats: String = "",
     val accessibilityEnabled: Boolean = false,
     val installedApps: List<InstalledApp> = emptyList(),
     val lastRuleUpdate: Long = 0L,
@@ -162,8 +174,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settings.appSource.collect { v -> _state.update { it.copy(appSource = v) } } }
         viewModelScope.launch { settings.filterMode.collect { v -> _state.update { it.copy(filterMode = v) } } }
         viewModelScope.launch { settings.selectedPackages.collect { v -> _state.update { it.copy(selectedPackages = v) } } }
-        viewModelScope.launch { settings.customRules.collect { v -> _state.update { it.copy(customRules = v) } } }
-        viewModelScope.launch { settings.whitelist.collect { v -> _state.update { it.copy(whitelist = v) } } }
+        viewModelScope.launch { settings.blockMaster.collect { v -> _state.update { it.copy(blockMaster = v) } } }
+        viewModelScope.launch { settings.allowMaster.collect { v -> _state.update { it.copy(allowMaster = v) } } }
+        viewModelScope.launch { settings.customRulesEnabled.collect { v -> _state.update { it.copy(customRulesEnabled = v) } } }
+        viewModelScope.launch { settings.whitelistEnabled.collect { v -> _state.update { it.copy(whitelistEnabled = v) } } }
+        viewModelScope.launch { settings.rateLimitPerSecond.collect { v -> _state.update { it.copy(rateLimitPerSecond = v) } } }
+        viewModelScope.launch { settings.rateLimitPerMinute.collect { v -> _state.update { it.copy(rateLimitPerMinute = v) } } }
+        viewModelScope.launch {
+            settings.customRules.collect { v ->
+                _state.update { it.copy(customRules = v, customDomains = domainsOf(v)) }
+            }
+        }
+        viewModelScope.launch {
+            settings.whitelist.collect { v ->
+                _state.update { it.copy(whitelist = v, whitelistDomains = domainsOf(v)) }
+            }
+        }
         viewModelScope.launch { settings.dnsUpstream.collect { v -> _state.update { it.copy(dnsUpstream = v) } } }
         viewModelScope.launch { settings.blockResponse.collect { v -> _state.update { it.copy(blockResponse = v) } } }
         viewModelScope.launch { settings.themeMode.collect { v -> _state.update { it.copy(themeMode = v) } } }
@@ -193,13 +219,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             stats.logs.collect { logs ->
                 val counts = logs.filter { it.kind == "BLOCK" }.groupingBy { it.title }.eachCount()
                 val top = counts.entries.sortedByDescending { it.value }.take(5).map { (domain, count) -> domain to count }
-                _state.update { it.copy(logs = logs, topDomains = top) }
+                _state.update {
+                    it.copy(logs = logs, topDomains = top, hourlyBlocked = stats.hourlyBlocked(CHART_HOURS))
+                }
                 refreshUsageStats()
             }
         }
         viewModelScope.launch {
             AppGraph.traffic.snapshot.collect { snapshot ->
-                _state.update { it.copy(traffic = snapshot) }
+                _state.update {
+                    it.copy(
+                        traffic = snapshot,
+                        hourlyTraffic = AppGraph.traffic.hourlyRequests(CHART_HOURS)
+                    )
+                }
                 refreshUsageStats()
             }
         }
@@ -243,7 +276,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 appCategories = RuleStats.groupByCategory(usages) { pkg ->
                     RuleStats.categoryLabel(byPackage[pkg] ?: AppCategory.UNKNOWN)
                 },
-                domainClasses = RuleStats.groupByDomainClass(usages)
+                domainClasses = RuleStats.groupByDomainClass(usages),
+                cacheStats = "分类缓存 " + DomainClassifier.cacheSize +
+                    " 条 · 归因缓存 " + AppGraph.resolveCacheSize + " 条"
             )
         }
     }
@@ -612,6 +647,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return byClass?.second?.map { it.domain } ?: emptyList()
     }
 
+    /** 拦截总开关：关掉后内置、听书保护与自定义规则全部停用，只保留白名单。 */
+    fun setBlockMaster(enabled: Boolean) {
+        settings.setBlockMaster(enabled)
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    /** 放行总开关：关掉后白名单不再参与匹配，命中的域名一律按规则处理。 */
+    fun setAllowMaster(enabled: Boolean) {
+        settings.setAllowMaster(enabled)
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    fun setCustomRulesEnabled(enabled: Boolean) {
+        settings.setCustomRulesEnabled(enabled)
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    fun setWhitelistEnabled(enabled: Boolean) {
+        settings.setWhitelistEnabled(enabled)
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    /** 请求限流：0 表示该档不限；改完立刻清空窗口，避免旧计数继续拦新请求。 */
+    fun setRateLimit(perSecond: Int, perMinute: Int) {
+        settings.setRateLimitPerSecond(perSecond)
+        settings.setRateLimitPerMinute(perMinute)
+        AppGraph.rateLimiter.reset()
+    }
+
+    /** 勾选/取消某个域名的拦截；勾选即写入自定义规则并从白名单移除。 */
+    fun setCustomDomain(domain: String, selected: Boolean) {
+        val target = domain.trim().lowercase()
+        if (target.isBlank()) return
+        if (selected) {
+            settings.setWhitelist(filterDomain(settings.whitelist.value, target))
+            settings.setCustomRules(appendDomain(settings.customRules.value, target))
+        } else {
+            settings.setCustomRules(filterDomain(settings.customRules.value, target))
+        }
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    /** 勾选/取消某个域名的放行；勾选即写入白名单并从自定义规则移除。 */
+    fun setWhitelistDomain(domain: String, selected: Boolean) {
+        val target = domain.trim().lowercase()
+        if (target.isBlank()) return
+        if (selected) {
+            settings.setCustomRules(filterDomain(settings.customRules.value, target))
+            settings.setWhitelist(appendDomain(settings.whitelist.value, target))
+        } else {
+            settings.setWhitelist(filterDomain(settings.whitelist.value, target))
+        }
+        repository.rebuild()
+        refreshGroups()
+    }
+
+    /** 把文本规则里的有效域名抽出来，供多选列表展示。 */
+    fun domainsOf(text: String): List<String> =
+        text.lines().mapNotNull { parseDomainLine(it)?.lowercase() }.distinct().sorted()
+
     private fun parseDomainLine(line: String): String? {
         val token = line.trim().let {
             if (it.contains(' ')) it.substringAfterLast(' ') else it
@@ -826,6 +926,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        /** 首页图表展示的小时数。 */
+        const val CHART_HOURS = 12
+
         val TEST_DOMAINS = listOf(
             "api-access.pangolin-sdk-toutiao.com",
             "gromore.pangolin-sdk-toutiao.com",

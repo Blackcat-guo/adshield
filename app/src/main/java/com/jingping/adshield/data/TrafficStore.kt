@@ -1,12 +1,13 @@
 package com.jingping.adshield.data
 
 import com.jingping.adshield.core.AppRef
+import com.jingping.adshield.core.HourBucketSeries
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.ArrayDeque
 
-enum class TrafficAction { ALLOWED, BLOCKED, CACHED, ERROR }
+enum class TrafficAction { ALLOWED, BLOCKED, CACHED, ERROR, RATE_LIMITED }
 
 enum class TrafficChannel { DNS, HTTP, HTTPS }
 
@@ -31,6 +32,8 @@ data class TrafficSnapshot(
     val blocked: Int = 0,
     val allowed: Int = 0,
     val errors: Int = 0,
+    /** 因请求频率超过限流阈值而被拒绝的条数。 */
+    val rateLimited: Int = 0,
     val ratePerSecond: Int = 0,
     val sessionStartedAt: Long = 0L,
     val paused: Boolean = false
@@ -74,11 +77,15 @@ class TrafficStore(
     private var blocked = 0
     private var allowed = 0
     private var errors = 0
+    private var rateLimited = 0
     private var sequence = 0L
     private var lastPublishAt = 0L
     private var dirty = false
     private var paused = false
     private var sessionStartedAt = clock()
+
+    /** 最近 24 小时的请求量，供首页图表展示；只保留计数，不存明细。 */
+    private val hourly = HourBucketSeries(24, clock)
 
     private val _snapshot = MutableStateFlow(TrafficSnapshot(sessionStartedAt = sessionStartedAt))
     val snapshot: StateFlow<TrafficSnapshot> = _snapshot.asStateFlow()
@@ -115,10 +122,12 @@ class TrafficStore(
             )
             while (events.size > capacity) events.removeLast()
             total += 1
+            hourly.record()
             when (action) {
                 TrafficAction.BLOCKED -> blocked += 1
                 TrafficAction.ALLOWED, TrafficAction.CACHED -> allowed += 1
                 TrafficAction.ERROR -> errors += 1
+                TrafficAction.RATE_LIMITED -> rateLimited += 1
             }
             dirty = true
             if (now - lastPublishAt >= publishIntervalMs) {
@@ -176,6 +185,8 @@ class TrafficStore(
             blocked = 0
             allowed = 0
             errors = 0
+            rateLimited = 0
+            hourly.reset()
             sequence = 0L
             dirty = false
             paused = false
@@ -195,6 +206,9 @@ class TrafficStore(
 
     fun latest(): TrafficSnapshot = _snapshot.value
 
+    /** 最近 [hours] 小时的请求量，按时间升序；不足补 0。 */
+    fun hourlyRequests(hours: Int = 12): List<Int> = hourly.series(hours)
+
     private fun publishLocked(now: Long) {
         val rate = events.asSequence().count { it.time >= now - 1000L }
         _snapshot.value = TrafficSnapshot(
@@ -203,6 +217,7 @@ class TrafficStore(
             blocked = blocked,
             allowed = allowed,
             errors = errors,
+            rateLimited = rateLimited,
             ratePerSecond = rate,
             sessionStartedAt = sessionStartedAt,
             paused = paused

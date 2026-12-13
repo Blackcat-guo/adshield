@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jingping.adshield.AppGraph
@@ -164,6 +166,114 @@ fun SettingsScreen(
                         )
                     }
                 )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            IosCard(title = "拦截与放行") {
+                IosRow(
+                    title = "拦截总开关",
+                    subtitle = "关闭后内置规则、听书保护与自定义规则全部停用，只按白名单放行",
+                    icon = IosIconType.SHIELD_CHECK,
+                    iconTint = colors.danger,
+                    trailing = {
+                        IosToggle(
+                            checked = state.blockMaster,
+                            onCheckedChange = { viewModel.setBlockMaster(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "放行总开关",
+                    subtitle = "关闭后白名单不参与匹配，命中的域名一律按规则处理",
+                    icon = IosIconType.CHECK,
+                    iconTint = colors.success,
+                    trailing = {
+                        IosToggle(
+                            checked = state.allowMaster,
+                            onCheckedChange = { viewModel.setAllowMaster(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "自定义规则",
+                    subtitle = "规则页「自定义」中勾选或填写的域名",
+                    icon = IosIconType.DOC,
+                    iconTint = colors.primary,
+                    trailing = {
+                        IosToggle(
+                            checked = state.customRulesEnabled,
+                            onCheckedChange = { viewModel.setCustomRulesEnabled(it) }
+                        )
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "白名单",
+                    subtitle = "规则页「白名单」中勾选或填写的域名",
+                    icon = IosIconType.LIST,
+                    iconTint = colors.warning,
+                    trailing = {
+                        IosToggle(
+                            checked = state.whitelistEnabled,
+                            onCheckedChange = { viewModel.setWhitelistEnabled(it) }
+                        )
+                    }
+                )
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(18.dp))
+            IosCard(title = "请求限流") {
+                IosRow(
+                    title = "每秒上限",
+                    subtitle = "0 表示不限；超出后新请求直接拒绝，不进入规则匹配",
+                    icon = IosIconType.SPEED,
+                    iconTint = colors.primary,
+                    trailing = {
+                        Box(modifier = Modifier.width(96.dp)) {
+                            IosTextField(
+                                value = state.rateLimitPerSecond.toString(),
+                                onValueChange = { text ->
+                                    val digits = text.filter { it.isDigit() }.take(5)
+                                    viewModel.setRateLimit(digits.toIntOrNull() ?: 0, state.rateLimitPerMinute)
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = IosType.footnote
+                            )
+                        }
+                    }
+                )
+                IosDivider()
+                IosRow(
+                    title = "每分钟上限",
+                    subtitle = "用于兜住后台高频轮询；与每秒上限同时生效，任一超限即拒绝",
+                    icon = IosIconType.SPEED,
+                    iconTint = colors.success,
+                    trailing = {
+                        Box(modifier = Modifier.width(96.dp)) {
+                            IosTextField(
+                                value = state.rateLimitPerMinute.toString(),
+                                onValueChange = { text ->
+                                    val digits = text.filter { it.isDigit() }.take(6)
+                                    viewModel.setRateLimit(state.rateLimitPerSecond, digits.toIntOrNull() ?: 0)
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = IosType.footnote
+                            )
+                        }
+                    }
+                )
+                Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                    CaptionText(
+                        text = "红色数字为最近 12 小时被限流拒绝的请求；限流只作用于经过本机 VPN 的流量，" +
+                            "不会影响其他应用本身的联网。"
+                    )
+                }
             }
         }
 
@@ -507,6 +617,14 @@ fun SettingsScreen(
                             onCheckedChange = { viewModel.setMemorySaver(it) }
                         )
                     }
+                )
+                IosDivider()
+                IosRow(
+                    title = "识别加速缓存",
+                    subtitle = (if (state.cacheStats.isEmpty()) "统计中" else state.cacheStats) +
+                        " · 同一域名只分类一次，来源应用只推定一次",
+                    icon = IosIconType.SPEED,
+                    iconTint = colors.primary
                 )
                 IosDivider()
                 IosRow(

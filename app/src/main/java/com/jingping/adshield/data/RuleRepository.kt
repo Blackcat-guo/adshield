@@ -65,24 +65,35 @@ class RuleRepository(
         }
     }
 
+    /**
+     * 当前生效的规则集合。总开关优先于子开关：
+     * - [SettingsStore.blockMaster] 关闭时，所有拦截分组（内置、听书保护、自定义）都不参与；
+     * - [SettingsStore.allowMaster] 关闭时，白名单不参与，被白名单覆盖的域名会照常拦截；
+     * - 子开关 [SettingsStore.customRulesEnabled] / [SettingsStore.whitelistEnabled] 再各自控制
+     *   自定义规则与白名单是否启用，内置分组仍用 [SettingsStore.groupEnabled] 逐个控制。
+     */
     fun effectiveGroups(): List<RuleGroup> {
         val list = ArrayList<RuleGroup>()
-        _builtinGroups.value.forEach { group ->
-            val enabled = settings.groupEnabled(group.id, group.defaultEnabled)
-            if (enabled) list.add(group)
-        }
-        if (settings.listenRewardGuard.value) {
-            list.add(ListeningRewardGuard.protectionGroup())
-        }
-        val custom = settings.customRules.value
-        if (custom.isNotBlank()) {
-            val rules = RuleParser.parse(custom, "custom")
-            if (rules.isNotEmpty()) {
-                list.add(RuleGroup("custom", "我的规则", "用户自定义规则", "custom", true, rules))
+        val blockOn = settings.blockMaster.value
+        if (blockOn) {
+            _builtinGroups.value.forEach { group ->
+                val enabled = settings.groupEnabled(group.id, group.defaultEnabled)
+                if (enabled) list.add(group)
+            }
+            if (settings.listenRewardGuard.value) {
+                list.add(ListeningRewardGuard.protectionGroup())
+            }
+            val custom = settings.customRules.value
+            if (settings.customRulesEnabled.value && custom.isNotBlank()) {
+                val rules = RuleParser.parse(custom, "custom")
+                if (rules.isNotEmpty()) {
+                    list.add(RuleGroup("custom", "我的规则", "用户自定义规则", "custom", true, rules))
+                }
             }
         }
         val whitelist = settings.whitelist.value
-        if (whitelist.isNotBlank()) {
+        val allowOn = settings.allowMaster.value && settings.whitelistEnabled.value
+        if (allowOn && whitelist.isNotBlank()) {
             val rules = RuleParser.parse(whitelist, "whitelist", RuleAction.ALLOW).map {
                 it.copy(action = RuleAction.ALLOW, kind = PatternKind.SUFFIX)
             }

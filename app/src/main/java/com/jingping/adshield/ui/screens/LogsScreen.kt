@@ -560,18 +560,21 @@ private fun TrafficRow(
         TrafficAction.ALLOWED -> colors.success
         TrafficAction.CACHED -> colors.primary
         TrafficAction.ERROR -> colors.warning
+        TrafficAction.RATE_LIMITED -> colors.warning
     }
     val label = when (event.action) {
         TrafficAction.BLOCKED -> "拦截"
         TrafficAction.ALLOWED -> "放行"
         TrafficAction.CACHED -> "缓存"
         TrafficAction.ERROR -> "错误"
+        TrafficAction.RATE_LIMITED -> "限流"
     }
     val icon = when (event.action) {
         TrafficAction.BLOCKED -> IosIconType.BLOCK
         TrafficAction.ALLOWED -> IosIconType.CHECK
         TrafficAction.CACHED -> IosIconType.REFRESH
         TrafficAction.ERROR -> IosIconType.INFO
+        TrafficAction.RATE_LIMITED -> IosIconType.SPEED
     }
     val channel = when (event.channel) {
         TrafficChannel.DNS -> "DNS"

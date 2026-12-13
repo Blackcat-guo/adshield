@@ -44,7 +44,10 @@ import com.jingping.adshield.data.MemoryFormat
 import com.jingping.adshield.ui.AppUiState
 import com.jingping.adshield.ui.AppViewModel
 import com.jingping.adshield.ui.HealthReport
+import com.jingping.adshield.ui.components.BarChart
 import com.jingping.adshield.ui.components.CaptionText
+import com.jingping.adshield.ui.components.ChartLegend
+import com.jingping.adshield.ui.components.DonutChart
 import com.jingping.adshield.ui.components.IosButton
 import com.jingping.adshield.ui.components.IosCard
 import com.jingping.adshield.ui.components.IosDivider
@@ -55,6 +58,7 @@ import com.jingping.adshield.ui.components.IosMetricTile
 import com.jingping.adshield.ui.components.IosRow
 import com.jingping.adshield.ui.components.IosToggle
 import com.jingping.adshield.ui.components.LargeTitle
+import com.jingping.adshield.ui.components.LineChart
 import com.jingping.adshield.ui.theme.IosTheme
 import com.jingping.adshield.ui.theme.IosType
 import java.text.SimpleDateFormat
@@ -173,6 +177,74 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(18.dp))
+
+        IosCard(title = "最近 12 小时") {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CaptionText(text = "经过 VPN 的请求")
+                    Text(
+                        text = state.hourlyTraffic.sum().toString() + " 次",
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                LineChart(values = state.hourlyTraffic, lineColor = colors.primary)
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CaptionText(text = "被拦截的请求")
+                    Text(
+                        text = state.hourlyBlocked.sum().toString() + " 次",
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                BarChart(values = state.hourlyBlocked, barColor = colors.danger)
+                Spacer(Modifier.height(8.dp))
+                CaptionText(text = "左侧为 12 小时前，右侧为当前；只统计本机内存中的最近数据。")
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        if (state.domainClasses.isNotEmpty()) {
+            val allSlices = state.domainClasses.map { it.first to it.second.sumOf { usage -> usage.count } }
+            val shown = allSlices.take(4)
+            val restCount = allSlices.drop(4).sumOf { it.second }
+            val slices = if (restCount > 0) shown + ("其他" to restCount) else shown
+            val total = slices.sumOf { it.second }
+            val palette = listOf(colors.primary, colors.success, colors.warning, colors.danger, colors.textTertiary)
+            IosCard(title = "域名分类占比") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DonutChart(
+                        slices = slices,
+                        colorsList = palette,
+                        centerTitle = total.toString(),
+                        centerCaption = "次请求"
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    ChartLegend(
+                        items = slices.mapIndexed { index, slice ->
+                            Triple(slice.first, slice.second, palette[index % palette.size])
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
 
         if (needsAttention) {
             IosCard(title = "需要处理") {

@@ -30,6 +30,30 @@ class SettingsStore(context: Context) {
     private val _appSource = MutableStateFlow(prefs.getBoolean(KEY_APP_SOURCE, true))
     val appSource: StateFlow<Boolean> = _appSource.asStateFlow()
 
+    /** 拦截总开关：关闭后所有拦截规则（内置分组、自定义规则）都不生效。 */
+    private val _blockMaster = MutableStateFlow(prefs.getBoolean(KEY_BLOCK_MASTER, true))
+    val blockMaster: StateFlow<Boolean> = _blockMaster.asStateFlow()
+
+    /** 放行总开关：关闭后白名单不生效。 */
+    private val _allowMaster = MutableStateFlow(prefs.getBoolean(KEY_ALLOW_MASTER, true))
+    val allowMaster: StateFlow<Boolean> = _allowMaster.asStateFlow()
+
+    /** 自定义规则子开关。 */
+    private val _customRulesEnabled = MutableStateFlow(prefs.getBoolean(KEY_CUSTOM_ENABLED, true))
+    val customRulesEnabled: StateFlow<Boolean> = _customRulesEnabled.asStateFlow()
+
+    /** 白名单子开关。 */
+    private val _whitelistEnabled = MutableStateFlow(prefs.getBoolean(KEY_WHITELIST_ENABLED, true))
+    val whitelistEnabled: StateFlow<Boolean> = _whitelistEnabled.asStateFlow()
+
+    /** 每秒请求上限，0 表示不限制。 */
+    private val _rateLimitPerSecond = MutableStateFlow(prefs.getInt(KEY_RATE_PER_SECOND, 0))
+    val rateLimitPerSecond: StateFlow<Int> = _rateLimitPerSecond.asStateFlow()
+
+    /** 每分钟请求上限，0 表示不限制。 */
+    private val _rateLimitPerMinute = MutableStateFlow(prefs.getInt(KEY_RATE_PER_MINUTE, 0))
+    val rateLimitPerMinute: StateFlow<Int> = _rateLimitPerMinute.asStateFlow()
+
     private val _filterMode = MutableStateFlow(
         runCatching { FilterMode.valueOf(prefs.getString(KEY_FILTER_MODE, FilterMode.SELECTED.name)!!) }
             .getOrDefault(FilterMode.SELECTED)
@@ -114,6 +138,38 @@ class SettingsStore(context: Context) {
     fun setAppSource(value: Boolean) {
         prefs.edit().putBoolean(KEY_APP_SOURCE, value).apply()
         _appSource.value = value
+    }
+
+    fun setBlockMaster(value: Boolean) {
+        prefs.edit().putBoolean(KEY_BLOCK_MASTER, value).apply()
+        _blockMaster.value = value
+    }
+
+    fun setAllowMaster(value: Boolean) {
+        prefs.edit().putBoolean(KEY_ALLOW_MASTER, value).apply()
+        _allowMaster.value = value
+    }
+
+    fun setCustomRulesEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_CUSTOM_ENABLED, value).apply()
+        _customRulesEnabled.value = value
+    }
+
+    fun setWhitelistEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_WHITELIST_ENABLED, value).apply()
+        _whitelistEnabled.value = value
+    }
+
+    fun setRateLimitPerSecond(value: Int) {
+        val safe = value.coerceIn(0, 100_000)
+        prefs.edit().putInt(KEY_RATE_PER_SECOND, safe).apply()
+        _rateLimitPerSecond.value = safe
+    }
+
+    fun setRateLimitPerMinute(value: Int) {
+        val safe = value.coerceIn(0, 1_000_000)
+        prefs.edit().putInt(KEY_RATE_PER_MINUTE, safe).apply()
+        _rateLimitPerMinute.value = safe
     }
 
     fun setFilterMode(value: FilterMode) {
@@ -219,6 +275,12 @@ class SettingsStore(context: Context) {
             backgroundResident = _backgroundResident.value,
             memorySaver = _memorySaver.value,
             appSource = _appSource.value,
+            blockMaster = _blockMaster.value,
+            allowMaster = _allowMaster.value,
+            customRulesEnabled = _customRulesEnabled.value,
+            whitelistEnabled = _whitelistEnabled.value,
+            rateLimitPerSecond = _rateLimitPerSecond.value,
+            rateLimitPerMinute = _rateLimitPerMinute.value,
             groups = groups
         )
     }
@@ -257,6 +319,12 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_BACKGROUND_RESIDENT, payload.backgroundResident)
             .putBoolean(KEY_MEMORY_SAVER, payload.memorySaver)
             .putBoolean(KEY_APP_SOURCE, payload.appSource)
+            .putBoolean(KEY_BLOCK_MASTER, payload.blockMaster)
+            .putBoolean(KEY_ALLOW_MASTER, payload.allowMaster)
+            .putBoolean(KEY_CUSTOM_ENABLED, payload.customRulesEnabled)
+            .putBoolean(KEY_WHITELIST_ENABLED, payload.whitelistEnabled)
+            .putInt(KEY_RATE_PER_SECOND, payload.rateLimitPerSecond.coerceIn(0, 100_000))
+            .putInt(KEY_RATE_PER_MINUTE, payload.rateLimitPerMinute.coerceIn(0, 1_000_000))
         payload.groups.forEach { (id, enabled) ->
             if (id.isNotBlank()) editor.putBoolean("group_$id", enabled)
         }
@@ -281,7 +349,13 @@ class SettingsStore(context: Context) {
         _backgroundResident.value = payload.backgroundResident
         _memorySaver.value = payload.memorySaver
         _appSource.value = payload.appSource
-        return 19 + payload.groups.size
+        _blockMaster.value = payload.blockMaster
+        _allowMaster.value = payload.allowMaster
+        _customRulesEnabled.value = payload.customRulesEnabled
+        _whitelistEnabled.value = payload.whitelistEnabled
+        _rateLimitPerSecond.value = payload.rateLimitPerSecond.coerceIn(0, 100_000)
+        _rateLimitPerMinute.value = payload.rateLimitPerMinute.coerceIn(0, 1_000_000)
+        return 25 + payload.groups.size
     }
 
     companion object {
@@ -306,5 +380,11 @@ class SettingsStore(context: Context) {
         private const val KEY_UPSTREAM_HOST = "upstream_host"
         private const val KEY_UPSTREAM_PORT = "upstream_port"
         private const val KEY_LAST_UPDATE = "last_rule_update"
+        private const val KEY_BLOCK_MASTER = "block_master"
+        private const val KEY_ALLOW_MASTER = "allow_master"
+        private const val KEY_CUSTOM_ENABLED = "custom_rules_enabled"
+        private const val KEY_WHITELIST_ENABLED = "whitelist_enabled"
+        private const val KEY_RATE_PER_SECOND = "rate_limit_per_second"
+        private const val KEY_RATE_PER_MINUTE = "rate_limit_per_minute"
     }
 }

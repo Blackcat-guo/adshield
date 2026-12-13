@@ -5,6 +5,7 @@ import android.content.Context
 import com.jingping.adshield.core.AppAttribution
 import com.jingping.adshield.core.AppEntry
 import com.jingping.adshield.core.AppRef
+import com.jingping.adshield.core.RequestRateLimiter
 import com.jingping.adshield.data.FilterMode
 import com.jingping.adshield.data.MemoryMonitor
 import com.jingping.adshield.data.MemoryPressure
@@ -13,6 +14,12 @@ import com.jingping.adshield.data.RuleRepository
 import com.jingping.adshield.data.SettingsStore
 import com.jingping.adshield.data.StatsStore
 import com.jingping.adshield.data.TrafficStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 object AppGraph {
     lateinit var settings: SettingsStore
@@ -27,6 +34,14 @@ object AppGraph {
         private set
     lateinit var packages: PackageCatalog
         private set
+
+    /** 全局请求限流器；配置随设置实时更新，供 DNS / 代理线程共用。 */
+    val rateLimiter = RequestRateLimiter()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** 域名→来源应用的缓存，键含应用索引代次与授权范围，避免每个请求全量扫描。 */
+    private val resolveCache = ConcurrentHashMap<String, ResolvedApp>()
 
     @Volatile
     private var initialized = false
@@ -43,6 +58,13 @@ object AppGraph {
                 attributor = { host -> resolveApp(host) },
                 attributionEnabled = { settings.appSource.value }
             )
+            scope.launch {
+                combine(
+                    settings.rateLimitPerSecond,
+                    settings.rateLimitPerMinute
+                ) { perSecond, perMinute -> RequestRateLimiter.Config(perSecond, perMinute) }
+                    .collect { config -> rateLimiter.config = config }
+            }
             memory = MemoryMonitor(
                 context = context.applicationContext,
                 saverEnabled = { settings.memorySaver.value },
@@ -67,8 +89,20 @@ object AppGraph {
         } else {
             emptySet()
         }
-        return AppAttribution.resolve(host, installed, scope)
+        val key = host + "|" + packages.generation() + "|" +
+            (if (scope.isEmpty()) "*" else scope.hashCode().toString())
+        resolveCache[key]?.let { return it.ref }
+        val ref = AppAttribution.resolve(host, installed, scope)
+        if (resolveCache.size >= RESOLVE_CACHE_MAX) resolveCache.clear()
+        resolveCache[key] = ResolvedApp(ref)
+        return ref
     }
+
+    /** 只用于包装可空结果，ConcurrentHashMap 不接受 null 值。 */
+    private class ResolvedApp(val ref: AppRef?)
+
+    /** 当前归因缓存条目数，供设置页展示加速效果。 */
+    val resolveCacheSize: Int get() = resolveCache.size
 
     /** 供界面做“该应用触达了哪些域名”的反查。 */
     fun entriesFor(packages: Set<String>): List<AppEntry> {
@@ -87,6 +121,11 @@ object AppGraph {
         return removedTraffic + removedLogs
     }
 
+    /** 设置变化或应用增删后清掉归属缓存。 */
+    fun clearResolveCache() {
+        resolveCache.clear()
+    }
+
     /** 系统内存回调：只处理真正表示紧张的级别，避免频繁打断前台使用。 */
     fun onTrimMemory(level: Int) {
         if (!initialized) return
@@ -103,4 +142,6 @@ object AppGraph {
             ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> stats.flushAsync()
         }
     }
+
+    private const val RESOLVE_CACHE_MAX = 2000
 }

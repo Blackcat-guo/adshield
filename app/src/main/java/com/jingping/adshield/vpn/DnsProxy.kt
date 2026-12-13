@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import com.jingping.adshield.core.RequestRateLimiter
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -28,7 +29,8 @@ class DnsProxy(
     private val paused: () -> Boolean,
     private val protect: (DatagramSocket) -> Boolean,
     private val onBlocked: (host: String, ruleId: String) -> Unit,
-    private val traffic: TrafficSink = TrafficSink.NONE
+    private val traffic: TrafficSink = TrafficSink.NONE,
+    private val rateLimit: () -> RequestRateLimiter? = { null }
 ) {
     private val running = AtomicBoolean(false)
     private val cache = ConcurrentHashMap<String, CacheEntry>()
@@ -94,6 +96,22 @@ class DnsProxy(
         } ?: return
 
         val startedNs = System.nanoTime()
+        // 请求过密时直接给一个“已拦截”应答，让发起方立即收敛，而不是堆积等待。
+        val limiter = rateLimit()
+        if (limiter != null && !limiter.tryAcquire()) {
+            writeAnswer(packet, DnsCodec.buildBlockedResponse(query, blockResponse()))
+            traffic.record(
+                host = query.name,
+                ip = null,
+                port = packet.dstPort,
+                channel = TrafficChannel.DNS,
+                action = TrafficAction.RATE_LIMITED,
+                rule = "rate_limit",
+                latencyMs = elapsedMs(startedNs),
+                app = null
+            )
+            return
+        }
         // 规则变更时清空 DNS 缓存，避免最长 30 秒的旧解析结果。
         val generation = RuleRuntime.generation
         if (generation != lastGeneration) {

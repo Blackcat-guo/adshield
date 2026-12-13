@@ -126,12 +126,14 @@ fun RulesScreen(
 
             1 -> CustomSection(
                 state = state,
+                viewModel = viewModel,
                 onSave = { viewModel.saveCustomRules(it) },
                 onShowMessage = onShowMessage
             )
 
             2 -> WhitelistSection(
                 state = state,
+                viewModel = viewModel,
                 onSave = { viewModel.saveWhitelist(it) },
                 onShowMessage = onShowMessage
             )
@@ -316,6 +318,7 @@ private fun SubscriptionCard(state: AppUiState, viewModel: AppViewModel) {
 @Composable
 private fun CustomSection(
     state: AppUiState,
+    viewModel: AppViewModel,
     onSave: (String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -327,39 +330,55 @@ private fun CustomSection(
         if (!dirty) draft = state.customRules
     }
 
-    IosCard(title = "自定义规则") {
-        Column(modifier = Modifier.padding(16.dp)) {
-            IosTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = CUSTOM_RULES_HINT,
-                singleLine = false,
-                minLines = 8,
-                maxLines = 16,
-                textStyle = IosType.footnote
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                IosButton(
-                    text = "保存",
-                    enabled = dirty,
-                    onClick = {
-                        onSave(draft)
-                        onShowMessage("自定义规则已保存")
-                    },
-                    modifier = Modifier.weight(1f)
+    Column {
+        DomainPickerCard(
+            title = "勾选即拦截",
+            caption = if (state.blockMaster) {
+                "勾选后该域名立即写入自定义规则并开始拦截，同时从白名单移除；先取消勾选再保存文本也可以。"
+            } else {
+                "拦截总开关当前关闭，勾选只会记录规则、不会真的拦截；可在设置 → 拦截与放行中打开。"
+            },
+            checked = state.customDomains.toSet(),
+            candidates = candidateDomains(state, state.customDomains),
+            onToggle = { domain, selected -> viewModel.setCustomDomain(domain, selected) },
+            onSelectAll = { domains -> domains.forEach { viewModel.setCustomDomain(it, true) }; onShowMessage("已勾选 " + domains.size + " 个域名拦截") },
+            onClear = { state.customDomains.forEach { viewModel.setCustomDomain(it, false) }; onShowMessage("已清空拦截勾选") }
+        )
+        Spacer(Modifier.height(18.dp))
+        IosCard(title = "自定义规则") {
+            Column(modifier = Modifier.padding(16.dp)) {
+                IosTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = CUSTOM_RULES_HINT,
+                    singleLine = false,
+                    minLines = 8,
+                    maxLines = 16,
+                    textStyle = IosType.footnote
                 )
-                IosButton(
-                    text = "重置",
-                    enabled = dirty,
-                    onClick = { draft = state.customRules },
-                    modifier = Modifier.weight(1f),
-                    color = colors.fill,
-                    textColor = colors.textPrimary
-                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IosButton(
+                        text = "保存",
+                        enabled = dirty,
+                        onClick = {
+                            onSave(draft)
+                            onShowMessage("自定义规则已保存")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IosButton(
+                        text = "重置",
+                        enabled = dirty,
+                        onClick = { draft = state.customRules },
+                        modifier = Modifier.weight(1f),
+                        color = colors.fill,
+                        textColor = colors.textPrimary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                CaptionText(text = "保存后立即重建规则引擎；以 # 开头的行会被忽略。")
             }
-            Spacer(Modifier.height(10.dp))
-            CaptionText(text = "保存后立即重建规则引擎；以 # 开头的行会被忽略。")
         }
     }
 }
@@ -367,6 +386,7 @@ private fun CustomSection(
 @Composable
 private fun WhitelistSection(
     state: AppUiState,
+    viewModel: AppViewModel,
     onSave: (String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -378,39 +398,126 @@ private fun WhitelistSection(
         if (!dirty) draft = state.whitelist
     }
 
-    IosCard(title = "白名单") {
+    Column {
+        DomainPickerCard(
+            title = "勾选即放行",
+            caption = if (state.allowMaster) {
+                "勾选后该域名立即写入白名单并始终放行，同时从自定义规则移除。"
+            } else {
+                "放行总开关当前关闭，勾选只会记录名单、不会生效；可在设置 → 拦截与放行中打开。"
+            },
+            checked = state.whitelistDomains.toSet(),
+            candidates = candidateDomains(state, state.whitelistDomains),
+            onToggle = { domain, selected -> viewModel.setWhitelistDomain(domain, selected) },
+            onSelectAll = { domains -> domains.forEach { viewModel.setWhitelistDomain(it, true) }; onShowMessage("已勾选 " + domains.size + " 个域名放行") },
+            onClear = { state.whitelistDomains.forEach { viewModel.setWhitelistDomain(it, false) }; onShowMessage("已清空放行勾选") }
+        )
+        Spacer(Modifier.height(18.dp))
+        IosCard(title = "白名单") {
+            Column(modifier = Modifier.padding(16.dp)) {
+                IosTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = WHITELIST_HINT,
+                    singleLine = false,
+                    minLines = 8,
+                    maxLines = 16,
+                    textStyle = IosType.footnote
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IosButton(
+                        text = "保存",
+                        enabled = dirty,
+                        onClick = {
+                            onSave(draft)
+                            onShowMessage("白名单已保存")
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IosButton(
+                        text = "重置",
+                        enabled = dirty,
+                        onClick = { draft = state.whitelist },
+                        modifier = Modifier.weight(1f),
+                        color = colors.fill,
+                        textColor = colors.textPrimary
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                CaptionText(text = "白名单优先于内置规则，填写后对应域名将始终放行。")
+            }
+        }
+    }
+}
+
+/** 候选域名：已使用过的域名 + 当前名单，去重后按使用次数排序，最多 60 条。 */
+private fun candidateDomains(state: AppUiState, current: List<String>): List<String> {
+    val used = state.ruleUsages.sortedByDescending { it.count }.map { it.domain }
+    return (used + current).distinct().take(60)
+}
+
+/** 勾选式域名列表：把“记住域名再手写规则”变成一行一个开关。 */
+@Composable
+private fun DomainPickerCard(
+    title: String,
+    caption: String,
+    checked: Set<String>,
+    candidates: List<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onSelectAll: (List<String>) -> Unit,
+    onClear: () -> Unit
+) {
+    val colors = IosTheme.colors
+    IosCard(title = title) {
         Column(modifier = Modifier.padding(16.dp)) {
-            IosTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = WHITELIST_HINT,
-                singleLine = false,
-                minLines = 8,
-                maxLines = 16,
-                textStyle = IosType.footnote
-            )
-            Spacer(Modifier.height(12.dp))
+            CaptionText(text = caption)
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 IosButton(
-                    text = "保存",
-                    enabled = dirty,
-                    onClick = {
-                        onSave(draft)
-                        onShowMessage("白名单已保存")
-                    },
-                    modifier = Modifier.weight(1f)
+                    text = "全选本页",
+                    enabled = candidates.isNotEmpty(),
+                    onClick = { onSelectAll(candidates) },
+                    modifier = Modifier.weight(1f),
+                    color = colors.fill,
+                    textColor = colors.textPrimary
                 )
                 IosButton(
-                    text = "重置",
-                    enabled = dirty,
-                    onClick = { draft = state.whitelist },
+                    text = "清空勾选",
+                    enabled = checked.isNotEmpty(),
+                    onClick = onClear,
                     modifier = Modifier.weight(1f),
                     color = colors.fill,
                     textColor = colors.textPrimary
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            CaptionText(text = "白名单优先于内置规则，填写后对应域名将始终放行。")
+        }
+        if (candidates.isEmpty()) {
+            IosDivider()
+            Column(modifier = Modifier.padding(16.dp)) {
+                CaptionText(text = "暂无候选域名：开启防护并浏览一段时间后，这里会列出实际请求过的域名。")
+            }
+        }
+        candidates.forEachIndexed { index, domain ->
+            if (index > 0) IosDivider()
+            IosRow(
+                title = domain,
+                subtitle = if (checked.contains(domain)) "已勾选" else "未勾选",
+                icon = IosIconType.GLOBE,
+                iconTint = if (checked.contains(domain)) colors.primary else colors.textTertiary,
+                trailing = {
+                    IosToggle(
+                        checked = checked.contains(domain),
+                        onCheckedChange = { onToggle(domain, it) }
+                    )
+                }
+            )
+        }
+        if (candidates.size >= 60) {
+            IosDivider()
+            Column(modifier = Modifier.padding(16.dp)) {
+                CaptionText(text = "仅列出使用最多的 60 个域名，其余可在下方文本框中补充。")
+            }
         }
     }
 }

@@ -16,8 +16,13 @@ class PackageCatalog(private val context: Context) {
     private var labels: Map<String, String> = emptyMap()
     @Volatile
     private var loadedAt = 0L
+    @Volatile
+    private var version = 0L
 
     fun entries(): List<AppEntry> = entries
+
+    /** 索引代次：每次刷新自增，供调用方缓存失效。 */
+    fun generation(): Long = version
 
     fun label(packageName: String): String? = labels[packageName]
 
@@ -36,6 +41,7 @@ class PackageCatalog(private val context: Context) {
             entries = built
             labels = built.associate { it.packageName to it.label }
             loadedAt = now
+            version += 1
         }
     }
 
