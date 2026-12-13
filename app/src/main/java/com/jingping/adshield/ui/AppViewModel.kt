@@ -20,6 +20,8 @@ import com.jingping.adshield.core.AppRuleDigest
 import com.jingping.adshield.core.AppRules
 import com.jingping.adshield.core.AppSignal
 import com.jingping.adshield.core.AppUsageStat
+import com.jingping.adshield.core.DomainClass
+import com.jingping.adshield.core.DomainClassifier
 import com.jingping.adshield.core.DomainUsage
 import com.jingping.adshield.core.ListeningRewardGuard
 import com.jingping.adshield.core.RuleGroup
@@ -120,6 +122,7 @@ data class AppUiState(
     val ruleUsages: List<DomainUsage> = emptyList(),
     val appStats: List<AppUsageStat> = emptyList(),
     val appCategories: List<Pair<String, List<DomainUsage>>> = emptyList(),
+    val domainClasses: List<Pair<String, List<DomainUsage>>> = emptyList(),
     val traffic: TrafficSnapshot = TrafficSnapshot(),
     val accessibilityEnabled: Boolean = false,
     val installedApps: List<InstalledApp> = emptyList(),
@@ -239,7 +242,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 appStats = RuleStats.apps(usages) { pkg -> byPackage[pkg] ?: AppCategory.UNKNOWN },
                 appCategories = RuleStats.groupByCategory(usages) { pkg ->
                     RuleStats.categoryLabel(byPackage[pkg] ?: AppCategory.UNKNOWN)
-                }
+                },
+                domainClasses = RuleStats.groupByDomainClass(usages)
             )
         }
     }
@@ -252,6 +256,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val key = event.host.lowercase()
             if (key.isBlank()) return@forEach
             val entry = acc.getOrPut(key) { UsageAccumulator(domain = event.host) }
+            entry.classifyIfUnknown()
             entry.count += 1
             if (event.action == TrafficAction.BLOCKED) entry.blockedCount += 1 else entry.allowedCount += 1
             if (event.time > entry.lastSeen) entry.lastSeen = event.time
@@ -264,6 +269,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val key = log.title.lowercase()
             if (key.isBlank()) return@forEach
             val entry = acc.getOrPut(key) { UsageAccumulator(domain = log.title) }
+            entry.classifyIfUnknown()
             entry.count += 1
             entry.blockedCount += 1
             if (log.time > entry.lastSeen) entry.lastSeen = log.time
@@ -281,6 +287,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var source: String = "拦截记录"
         var lastSeen: Long = 0L
         var app: AppRef? = null
+        var domainClass: DomainClass = DomainClass.OTHER
+
+        /** 来源应用未知时，用域名特征判定业务大类，仍能按类分组展示。 */
+        fun classifyIfUnknown() {
+            if (domainClass == DomainClass.OTHER) {
+                domainClass = DomainClassifier.classify(domain)
+            }
+        }
 
         fun toUsage(): DomainUsage = DomainUsage(
             domain = domain,
@@ -289,7 +303,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             allowedCount = allowedCount,
             source = source,
             lastSeen = lastSeen,
-            app = app
+            app = app,
+            domainClass = domainClass
         )
     }
 
@@ -530,6 +545,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         settings.setWhitelist(filterDomain(settings.whitelist.value, target))
         repository.rebuild()
         refreshGroups()
+    }
+
+    /**
+     * 批量拦截：把一批域名写入自定义规则，同时从白名单移除，避免两边冲突。
+     * 返回实际写入的数量；用于规则页“按应用 / 按应用类 / 按域名大类”一键拦截。
+     */
+    fun blockDomains(domains: List<String>): Int {
+        val targets = domains.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+        if (targets.isEmpty()) return 0
+        var custom = settings.customRules.value
+        var whitelist = settings.whitelist.value
+        targets.forEach { domain ->
+            whitelist = filterDomain(whitelist, domain)
+            custom = appendDomain(custom, domain)
+        }
+        settings.setCustomRules(custom)
+        settings.setWhitelist(whitelist)
+        repository.rebuild()
+        refreshGroups()
+        return targets.size
+    }
+
+    /** 批量放行：把一批域名写入白名单，同时从自定义规则移除。返回实际写入的数量。 */
+    fun allowDomains(domains: List<String>): Int {
+        val targets = domains.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+        if (targets.isEmpty()) return 0
+        var custom = settings.customRules.value
+        var whitelist = settings.whitelist.value
+        targets.forEach { domain ->
+            custom = filterDomain(custom, domain)
+            whitelist = appendDomain(whitelist, domain)
+        }
+        settings.setCustomRules(custom)
+        settings.setWhitelist(whitelist)
+        repository.rebuild()
+        refreshGroups()
+        return targets.size
+    }
+
+    /** 拦截某个来源应用下所有已识别到的域名，返回写入数量。 */
+    fun blockDomainsOfApp(app: AppRef): Int =
+        blockDomains(_state.value.ruleUsages.filter { it.app?.packageName == app.packageName }.map { it.domain })
+
+    /** 放行某个来源应用下所有已识别到的域名，返回写入数量。 */
+    fun allowDomainsOfApp(app: AppRef): Int =
+        allowDomains(_state.value.ruleUsages.filter { it.app?.packageName == app.packageName }.map { it.domain })
+
+    /** 按分组标签（应用类或域名大类）批量拦截，返回写入数量。 */
+    fun blockDomainsOfGroup(label: String): Int {
+        val domains = domainListOfGroup(label)
+        return if (domains.isEmpty()) 0 else blockDomains(domains)
+    }
+
+    /** 按分组标签（应用类或域名大类）批量放行，返回写入数量。 */
+    fun allowDomainsOfGroup(label: String): Int {
+        val domains = domainListOfGroup(label)
+        return if (domains.isEmpty()) 0 else allowDomains(domains)
+    }
+
+    /** 取分组标签下的域名列表，优先按应用类，其次按域名大类。 */
+    fun domainListOfGroup(label: String): List<String> {
+        val byApp = _state.value.appCategories.firstOrNull { it.first == label }
+        if (byApp != null) return byApp.second.map { it.domain }
+        val byClass = _state.value.domainClasses.firstOrNull { it.first == label }
+        return byClass?.second?.map { it.domain } ?: emptyList()
     }
 
     private fun parseDomainLine(line: String): String? {

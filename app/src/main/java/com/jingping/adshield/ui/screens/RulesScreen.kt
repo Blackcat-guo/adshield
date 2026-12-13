@@ -428,15 +428,36 @@ private fun DomainSection(
     var testBlocked by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var sortMode by rememberSaveable { mutableIntStateOf(DomainSort.USAGE.ordinal) }
     var groupMode by rememberSaveable { mutableIntStateOf(0) }
+    var usageFilter by rememberSaveable { mutableStateOf("") }
     var selectedApp by remember { mutableStateOf<AppRef?>(null) }
     val entries = viewModel.domainEntries()
     val usages = state.ruleUsages
 
-    val sortedUsages = remember(usages, sortMode) {
-        RuleStats.sort(usages, DomainSort.values()[sortMode])
+    val usageKey = usageFilter.trim()
+    val filteredUsages = if (usageKey.isEmpty()) {
+        usages
+    } else {
+        usages.filter { it.domain.contains(usageKey, ignoreCase = true) }
     }
-    val appGroups = remember(usages) { RuleStats.groupByApp(usages) }
-    val categoryGroups = state.appCategories
+
+    val sortedUsages = remember(filteredUsages, sortMode) {
+        RuleStats.sort(filteredUsages, DomainSort.values()[sortMode])
+    }
+    val appGroups = remember(filteredUsages) { RuleStats.groupByApp(filteredUsages) }
+    val categoryGroups = if (usageKey.isEmpty()) {
+        state.appCategories
+    } else {
+        state.appCategories.map { (label, items) ->
+            label to items.filter { it.domain.contains(usageKey, ignoreCase = true) }
+        }
+    }
+    val domainClassGroups = if (usageKey.isEmpty()) {
+        state.domainClasses
+    } else {
+        state.domainClasses.map { (label, items) ->
+            label to items.filter { it.domain.contains(usageKey, ignoreCase = true) }
+        }
+    }
 
     Column {
         IosCard(title = "添加域名或 IP") {
@@ -538,7 +559,7 @@ private fun DomainSection(
 
         IosCard(title = "域名使用排序") {
             Column(modifier = Modifier.padding(16.dp)) {
-                CaptionText(text = "按使用次数从高到低排序，可切换按应用、按应用类分组查看。")
+                CaptionText(text = "按使用次数从高到低排序，可切换按应用、按应用类或按域名分类分组；分组只影响展示，不改变规则。")
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     UsageChip(
@@ -574,7 +595,18 @@ private fun DomainSection(
                         selected = groupMode == 2,
                         onClick = { groupMode = 2 }
                     )
+                    UsageChip(
+                        text = "按域名分类",
+                        selected = groupMode == 3,
+                        onClick = { groupMode = 3 }
+                    )
                 }
+                Spacer(Modifier.height(10.dp))
+                IosTextField(
+                    value = usageFilter,
+                    onValueChange = { usageFilter = it },
+                    placeholder = "搜索域名（在下列列表中过滤）"
+                )
                 Spacer(Modifier.height(10.dp))
 
                 when (groupMode) {
@@ -588,7 +620,14 @@ private fun DomainSection(
                         } else {
                             sortedUsages.forEachIndexed { index, usage ->
                                 if (index > 0) IosDivider()
-                                UsageDomainRow(usage) { selectedApp = usage.app }
+                                UsageDomainRow(
+                                    usage,
+                                    onOpenApp = { selectedApp = usage.app },
+                                    onToggleDomain = { blocked ->
+                                        viewModel.setDomainAllowed(usage.domain, !blocked)
+                                        onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                                    }
+                                )
                             }
                         }
                     }
@@ -604,18 +643,33 @@ private fun DomainSection(
                             appGroups.forEach { (app, items) ->
                                 UsageGroupHeader(
                                     title = app?.label ?: RuleStats.UNKNOWN_APP_LABEL,
-                                    subtitle = (app?.packageName ?: "无归属") + " · " + items.size + " 个域名"
+                                    subtitle = (app?.packageName ?: "无归属") + " · " + items.size + " 个域名",
+                                    onBlockAll = {
+                                        val n = viewModel.blockDomains(items.map { it.domain })
+                                        onShowMessage("已批量拦截 " + n + " 个域名")
+                                    },
+                                    onAllowAll = {
+                                        val n = viewModel.allowDomains(items.map { it.domain })
+                                        onShowMessage("已批量放行 " + n + " 个域名")
+                                    }
                                 )
                                 items.forEachIndexed { index, usage ->
                                     if (index > 0) IosDivider()
-                                    UsageDomainRow(usage) { selectedApp = usage.app }
+                                    UsageDomainRow(
+                                        usage,
+                                        onOpenApp = { selectedApp = usage.app },
+                                        onToggleDomain = { blocked ->
+                                        viewModel.setDomainAllowed(usage.domain, !blocked)
+                                        onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                                        }
+                                    )
                                 }
                                 IosDivider()
                             }
                         }
                     }
 
-                    else -> {
+                    2 -> {
                         if (categoryGroups.isEmpty()) {
                             IosEmptyState(
                                 icon = IosIconType.APPS,
@@ -626,11 +680,63 @@ private fun DomainSection(
                             categoryGroups.forEach { (category, items) ->
                                 UsageGroupHeader(
                                     title = category,
-                                    subtitle = items.size.toString() + " 个域名 · " + items.sumOf { it.count } + " 次"
+                                    subtitle = items.size.toString() + " 个域名 · " + items.sumOf { it.count } + " 次",
+                                    onBlockAll = {
+                                        val n = viewModel.blockDomains(items.map { it.domain })
+                                        onShowMessage("已批量拦截 " + n + " 个域名")
+                                    },
+                                    onAllowAll = {
+                                        val n = viewModel.allowDomains(items.map { it.domain })
+                                        onShowMessage("已批量放行 " + n + " 个域名")
+                                    }
                                 )
                                 items.forEachIndexed { index, usage ->
                                     if (index > 0) IosDivider()
-                                    UsageDomainRow(usage) { selectedApp = usage.app }
+                                    UsageDomainRow(
+                                        usage,
+                                        onOpenApp = { selectedApp = usage.app },
+                                        onToggleDomain = { blocked ->
+                                        viewModel.setDomainAllowed(usage.domain, !blocked)
+                                        onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                                        }
+                                    )
+                                }
+                                IosDivider()
+                            }
+                        }
+                    }
+
+                    3 -> {
+                        if (domainClassGroups.isEmpty()) {
+                            IosEmptyState(
+                                icon = IosIconType.GLOBE,
+                                title = "暂无域名分类",
+                                subtitle = "域名会按广告、统计、CDN、内容等业务大类分组显示"
+                            )
+                        } else {
+                            domainClassGroups.forEach { (label, items) ->
+                                UsageGroupHeader(
+                                    title = label,
+                                    subtitle = items.size.toString() + " 个域名 · " + items.sumOf { it.count } + " 次",
+                                    onBlockAll = {
+                                        val n = viewModel.blockDomains(items.map { it.domain })
+                                        onShowMessage("已批量拦截 " + n + " 个域名")
+                                    },
+                                    onAllowAll = {
+                                        val n = viewModel.allowDomains(items.map { it.domain })
+                                        onShowMessage("已批量放行 " + n + " 个域名")
+                                    }
+                                )
+                                items.forEachIndexed { index, usage ->
+                                    if (index > 0) IosDivider()
+                                    UsageDomainRow(
+                                        usage,
+                                        onOpenApp = { selectedApp = usage.app },
+                                        onToggleDomain = { blocked ->
+                                            viewModel.setDomainAllowed(usage.domain, !blocked)
+                                            onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                                        }
+                                    )
                                 }
                                 IosDivider()
                             }
@@ -693,7 +799,19 @@ private fun DomainSection(
         AppRulesSheet(
             app = app,
             digest = viewModel.digestFor(app),
-            onDismiss = { selectedApp = null }
+            onDismiss = { selectedApp = null },
+            onBlockAll = {
+                val n = viewModel.blockDomainsOfApp(app)
+                onShowMessage("已批量拦截 " + n + " 个域名")
+            },
+            onAllowAll = {
+                val n = viewModel.allowDomainsOfApp(app)
+                onShowMessage("已批量放行 " + n + " 个域名")
+            },
+            onToggleDomain = { domain, blocked ->
+                viewModel.setDomainAllowed(domain, !blocked)
+                onShowMessage(if (blocked) "已放行 " + domain else "已拦截 " + domain)
+            }
         )
     }
 }
@@ -722,7 +840,12 @@ private fun UsageChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 /** 分组标题：应用名或应用类名加统计。 */
 @Composable
-private fun UsageGroupHeader(title: String, subtitle: String) {
+private fun UsageGroupHeader(
+    title: String,
+    subtitle: String,
+    onBlockAll: (() -> Unit)? = null,
+    onAllowAll: (() -> Unit)? = null
+) {
     val colors = IosTheme.colors
     Row(
         modifier = Modifier
@@ -740,14 +863,36 @@ private fun UsageGroupHeader(title: String, subtitle: String) {
         )
         Spacer(Modifier.width(8.dp))
         IosBadge(text = subtitle, color = colors.primary)
+        // 组头一键批量：只改这一组内的域名，不影响其他分组。
+        if (onBlockAll != null || onAllowAll != null) {
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                onAllowAll?.let {
+                    IosTextButton(
+                        text = "全部放行",
+                        color = colors.success,
+                        onClick = it
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                onBlockAll?.let {
+                    IosTextButton(
+                        text = "全部拦截",
+                        color = colors.danger,
+                        onClick = it
+                    )
+                }
+            }
+        }
     }
 }
 
-/** 单条域名使用记录：域名、次数、来源应用与拦截状态。 */
+/** 单条域名使用记录：域名、次数、来源应用、拦截状态，以及行内一键拦截/放行。 */
 @Composable
 private fun UsageDomainRow(
     usage: DomainUsage,
-    onOpenApp: () -> Unit
+    onOpenApp: () -> Unit,
+    onToggleDomain: (blocked: Boolean) -> Unit
 ) {
     val colors = IosTheme.colors
     val app = usage.app
@@ -775,6 +920,13 @@ private fun UsageDomainRow(
                     }
                     Spacer(Modifier.height(2.dp))
                 }
+                // 行内一键操作：当前为拦截就放行，当前放行就拦截，不必先进入域名管理。
+                IosTextButton(
+                    text = if (usage.blocked) "放行" else "拦截",
+                    color = if (usage.blocked) colors.success else colors.danger,
+                    onClick = { onToggleDomain(usage.blocked) }
+                )
+                Spacer(Modifier.height(2.dp))
                 IosBadge(
                     text = if (usage.blocked) "拦截" else "放行",
                     color = if (usage.blocked) colors.danger else colors.success
@@ -870,6 +1022,26 @@ private fun AppUsageSection(
                                     text = stat.blockedCount.toString() + " 拦截",
                                     color = if (stat.blockedCount > 0) colors.danger else colors.success
                                 )
+                                Spacer(Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IosTextButton(
+                                        text = "放行全部",
+                                        color = colors.success,
+                                        onClick = {
+                                            val n = viewModel.allowDomainsOfApp(stat.app)
+                                            onShowMessage("已放行 " + n + " 个域名")
+                                        }
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    IosTextButton(
+                                        text = "拦截全部",
+                                        color = colors.danger,
+                                        onClick = {
+                                            val n = viewModel.blockDomainsOfApp(stat.app)
+                                            onShowMessage("已拦截 " + n + " 个域名")
+                                        }
+                                    )
+                                }
                             }
                         }
                     )
@@ -892,11 +1064,67 @@ private fun AppUsageSection(
                     UsageGroupHeader(
                         title = group.first,
                         subtitle = group.second.size.toString() + " 个域名 · " +
-                            group.second.sumOf { it.count } + " 次"
+                            group.second.sumOf { it.count } + " 次",
+                        onBlockAll = {
+                            val n = viewModel.blockDomains(group.second.map { it.domain })
+                            onShowMessage("已批量拦截 " + n + " 个域名")
+                        },
+                        onAllowAll = {
+                            val n = viewModel.allowDomains(group.second.map { it.domain })
+                            onShowMessage("已批量放行 " + n + " 个域名")
+                        }
                     )
                     group.second.forEachIndexed { itemIndex, usage ->
                         if (itemIndex > 0) IosDivider()
-                        UsageDomainRow(usage) { selectedApp = usage.app }
+                        UsageDomainRow(
+                            usage,
+                            onOpenApp = { selectedApp = usage.app },
+                            onToggleDomain = { blocked ->
+                                        viewModel.setDomainAllowed(usage.domain, !blocked)
+                                        onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                            }
+                        )
+                    }
+                    IosDivider()
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        IosCard(title = "按域名分类显示") {
+            if (state.domainClasses.isEmpty()) {
+                IosEmptyState(
+                    icon = IosIconType.GLOBE,
+                    title = "暂无域名分类",
+                    subtitle = "来源应用未知的域名，会按广告、统计、CDN、内容等业务大类归类"
+                )
+            } else {
+                state.domainClasses.forEachIndexed { index, group ->
+                    if (index > 0) IosDivider()
+                    UsageGroupHeader(
+                        title = group.first,
+                        subtitle = group.second.size.toString() + " 个域名 · " +
+                            group.second.sumOf { it.count } + " 次",
+                        onBlockAll = {
+                            val n = viewModel.blockDomains(group.second.map { it.domain })
+                            onShowMessage("已批量拦截 " + n + " 个域名")
+                        },
+                        onAllowAll = {
+                            val n = viewModel.allowDomains(group.second.map { it.domain })
+                            onShowMessage("已批量放行 " + n + " 个域名")
+                        }
+                    )
+                    group.second.forEachIndexed { itemIndex, usage ->
+                        if (itemIndex > 0) IosDivider()
+                        UsageDomainRow(
+                            usage,
+                            onOpenApp = { selectedApp = usage.app },
+                            onToggleDomain = { blocked ->
+                                        viewModel.setDomainAllowed(usage.domain, !blocked)
+                                        onShowMessage(if (blocked) "已放行 " + usage.domain else "已拦截 " + usage.domain)
+                            }
+                        )
                     }
                     IosDivider()
                 }
@@ -904,7 +1132,7 @@ private fun AppUsageSection(
         }
 
         CaptionText(
-            text = "点击应用可查看它触达的域名与相关规则；未识别到来源应用的域名归入“未知应用”。",
+            text = "点击应用可查看它触达的域名与相关规则；未识别到来源应用的域名按业务大类归组，并可在组内或行内直接拦截。",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
         )
     }
@@ -913,7 +1141,19 @@ private fun AppUsageSection(
         AppRulesSheet(
             app = app,
             digest = viewModel.digestFor(app),
-            onDismiss = { selectedApp = null }
+            onDismiss = { selectedApp = null },
+            onBlockAll = {
+                val n = viewModel.blockDomainsOfApp(app)
+                onShowMessage("已批量拦截 " + n + " 个域名")
+            },
+            onAllowAll = {
+                val n = viewModel.allowDomainsOfApp(app)
+                onShowMessage("已批量放行 " + n + " 个域名")
+            },
+            onToggleDomain = { domain, blocked ->
+                viewModel.setDomainAllowed(domain, !blocked)
+                onShowMessage(if (blocked) "已放行 " + domain else "已拦截 " + domain)
+            }
         )
     }
 }

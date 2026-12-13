@@ -2,6 +2,7 @@ package com.jingping.adshield.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +43,10 @@ import com.jingping.adshield.ui.theme.IosTheme
 fun AppRulesSheet(
     app: AppRef?,
     digest: AppRuleDigest,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onBlockAll: (() -> Unit)? = null,
+    onAllowAll: (() -> Unit)? = null,
+    onToggleDomain: ((String, Boolean) -> Unit)? = null
 ) {
     val colors = IosTheme.colors
     val blocked = digest.domains.count { it.blocked }
@@ -102,7 +106,7 @@ fun AppRulesSheet(
                 } else {
                     digest.domains.forEachIndexed { index, hit ->
                         if (index > 0) IosDivider(startIndent = 0.dp)
-                        DomainRow(hit)
+                        DomainRow(hit, onToggleDomain)
                     }
                 }
                 if (digest.customLines.isNotEmpty()) {
@@ -119,6 +123,36 @@ fun AppRulesSheet(
                     fontSize = 10.sp,
                     color = colors.textTertiary
                 )
+                if (onAllowAll != null || onBlockAll != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "批量操作：",
+                            fontSize = 11.sp,
+                            color = colors.textSecondary
+                        )
+                        onAllowAll?.let {
+                            Spacer(Modifier.width(4.dp))
+                            TextButton(onClick = it) {
+                                Text(
+                                    text = "放行该应用",
+                                    color = colors.success,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        onBlockAll?.let {
+                            Spacer(Modifier.width(4.dp))
+                            TextButton(onClick = it) {
+                                Text(
+                                    text = "拦截该应用",
+                                    color = colors.danger,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -130,7 +164,7 @@ fun AppRulesSheet(
 }
 
 @Composable
-private fun DomainRow(hit: AppDomainHit) {
+private fun DomainRow(hit: AppDomainHit, onToggle: ((String, Boolean) -> Unit)? = null) {
     val colors = IosTheme.colors
     Column(
         modifier = Modifier
@@ -152,6 +186,19 @@ private fun DomainRow(hit: AppDomainHit) {
                 text = if (hit.blocked) "拦截" else "放行",
                 color = if (hit.blocked) colors.danger else colors.success
             )
+            onToggle?.let { toggle ->
+                TextButton(
+                    onClick = { toggle(hit.domain, hit.blocked) },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = if (hit.blocked) "放行" else "拦截",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hit.blocked) colors.success else colors.danger
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(2.dp))
         Text(

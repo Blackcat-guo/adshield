@@ -417,7 +417,23 @@ fun LogsScreen(
 
     selectedApp?.let { app ->
         val digest = remember(app, state.traffic.events) { viewModel.digestFor(app) }
-        AppRulesSheet(app = app, digest = digest, onDismiss = { selectedApp = null })
+        AppRulesSheet(
+            app = app,
+            digest = digest,
+            onDismiss = { selectedApp = null },
+            onBlockAll = {
+                val n = viewModel.blockDomainsOfApp(app)
+                onShowMessage("已批量拦截 " + n + " 个域名")
+            },
+            onAllowAll = {
+                val n = viewModel.allowDomainsOfApp(app)
+                onShowMessage("已批量放行 " + n + " 个域名")
+            },
+            onToggleDomain = { domain, blocked ->
+                viewModel.setDomainAllowed(domain, !blocked)
+                onShowMessage(if (blocked) "已放行 " + domain else "已拦截 " + domain)
+            }
+        )
     }
 }
 

@@ -137,4 +137,20 @@ class RuleStatsTest {
         assertEquals("支付/金融", RuleStats.categoryLabel(AppCategory.PAYMENT))
         assertEquals("其他", RuleStats.categoryLabel(AppCategory.UNKNOWN))
     }
+
+    @Test
+    fun groupByDomainClassGroupsAndSortsByTotal() {
+        val usages = listOf(
+            DomainUsage("googlesyndication.com", count = 5, blockedCount = 4, domainClass = DomainClass.AD),
+            DomainUsage("x-ad.com", count = 9, blockedCount = 0, domainClass = DomainClass.AD),
+            DomainUsage("iqiyi.com", count = 7, blockedCount = 0, domainClass = DomainClass.VIDEO),
+            DomainUsage("some.unknown.host", count = 2, blockedCount = 1, domainClass = DomainClass.OTHER)
+        )
+        val groups = RuleStats.groupByDomainClass(usages)
+
+        assertEquals(listOf("广告", "视频", "其他"), groups.map { it.first })
+        assertEquals(listOf("x-ad.com", "googlesyndication.com"), groups[0].second.map { it.domain })
+        assertEquals(9, groups[0].second.first().count)
+        assertEquals("iqiyi.com", groups[1].second.first().domain)
+    }
 }

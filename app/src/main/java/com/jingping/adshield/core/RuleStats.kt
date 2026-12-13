@@ -4,6 +4,7 @@ package com.jingping.adshield.core
  * 一条被“使用过”的域名规则：命中次数、拦截/放行次数、最近使用时间、来源与归属应用。
  *
  * 由拦截日志与实时流量聚合而来，只用于排序与分组展示，不修改任何规则。
+ * [domainClass] 是按域名特征得到的业务大类，来源应用未知时用于分组与展示。
  */
 data class DomainUsage(
     val domain: String,
@@ -12,7 +13,8 @@ data class DomainUsage(
     val allowedCount: Int = 0,
     val source: String = "拦截记录",
     val lastSeen: Long = 0L,
-    val app: AppRef? = null
+    val app: AppRef? = null,
+    val domainClass: DomainClass = DomainClass.OTHER
 ) {
     /** 是否被拦截过；白名单或只被放行的域名返回 false。 */
     val blocked: Boolean get() = blockedCount > 0
@@ -114,6 +116,22 @@ object RuleStats {
             }
         }
         return groups.values.sortedByDescending { it.totalCount }
+    }
+
+    /**
+     * 按域名业务大类分组：来源应用未知的域名也能归入广告、统计、CDN、内容等大类。
+     * 组内按使用次数降序，组间按总次数降序；[DomainClass.OTHER] 归入“其他”。
+     */
+    fun groupByDomainClass(
+        usages: List<DomainUsage>
+    ): List<Pair<String, List<DomainUsage>>> {
+        val groups = LinkedHashMap<String, MutableList<DomainUsage>>()
+        usages.forEach { usage ->
+            val label = DomainClassifier.label(usage.domainClass)
+            groups.getOrPut(label) { mutableListOf() }.add(usage)
+        }
+        return groups.map { (label, items) -> label to items.sortedByDescending { item -> item.count } }
+            .sortedByDescending { it.second.sumOf { item -> item.count } }
     }
 
     const val UNCATEGORIZED = "未归类"
